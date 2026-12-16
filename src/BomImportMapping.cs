@@ -85,7 +85,7 @@ namespace Inventory.Bom {
   public static List<BomImportSheet> InspectFile(string path){
    using(var file=File.OpenRead(path)){
     if(String.Equals(Path.GetExtension(path),".xlsx",StringComparison.OrdinalIgnoreCase))
-     return ReadSheets(file).Select(p=>Describe(p.Key,p.Value,null,true)).ToList();
+    { Inventory.TabularFiles.ValidateImportStream(file); return ReadSheets(file).Select(p=>Describe(p.Key,p.Value,null,true)).ToList(); }
     return InspectText(Decode(ReadBytes(file,Limit)));
    }
   }
@@ -99,6 +99,7 @@ namespace Inventory.Bom {
    char separator;return ConvertRows(TextRows(text,mapping.Delimiter,out separator),mapping);
   }
   public static List<BomLine> ParseXlsx(Stream stream,BomImportMapping mapping){
+   Inventory.TabularFiles.ValidateImportStream(stream);
    if(mapping==null)return ParseXlsx(stream);
    foreach(var sheet in ReadSheets(stream)){
     if(String.IsNullOrEmpty(mapping.Worksheet)||String.Equals(sheet.Key,mapping.Worksheet,StringComparison.Ordinal))
