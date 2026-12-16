@@ -22,17 +22,19 @@ namespace Inventory {
   TextBox bomInput;
   ComboBox resultFilter;
   DataGrid resultTable;
-  TextBlock summary;
-  Button releaseButton, copyButton, undoButton, computeButton;
+  TextBlock summary, resultDetail, resultEmpty;
+  Expander importExpander;
+  Button exportBuyButton, releaseButton, copyButton, undoButton, computeButton;
   static readonly string[] FilterLabels={"全部","需采购","待核对","库存够用","不装"};
+  readonly HashSet<PlanLine> reviewedRows=new HashSet<PlanLine>();
   sealed class ResultRow {
     public PlanLine Line;
-    public string Status {get{return State(Line.Status);}}
+    public string Status {get{return IsBomStale(Line)?"待盘点":State(Line.Status);}}
     public string Name {get{return new[]{Line.Bom.Value,Line.Bom.Name,Line.Bom.Mpn,Line.Bom.Lcsc}.FirstOrDefault(s=>!string.IsNullOrWhiteSpace(s))??"未命名";}}
     public string Package {get{return Line.Bom.Package??"—";}}
     public string Reference {get{return Line.Bom.Reference??"—";}}
     public string Required {get{return Line.Bom.DoNotPlace?"—":Line.Required.ToString();}}
-    public string Missing {get{return Line.Shortage.HasValue?Line.Shortage.ToString():"—";}}
+    public string Missing {get{return Line.Shortage.HasValue&&!IsBomStale(Line)?Line.Shortage.ToString():"—";}}
     public string Locations {get{return string.Join(" / ",Line.Locations.Take(5));}}
   }
   static string State(string key) {
@@ -48,52 +50,107 @@ namespace Inventory {
       default:return key;
     }
   }
-  void InvalidatePlan(){result=null;release=null;if(resultTable!=null)RefreshResults();}
+  void InvalidatePlan(){reviewedRows.Clear();result=null;release=null;if(resultTable!=null)RefreshResults();}
   void DrawBom() {
-    var work=Work("02  /  BILL OF MATERIALS","BOM 对账","贴上嘉立创 BOM，或打开 CSV、TSV、XLSX。先看缺料，再决定是否领料。");
+    var work=Work("02  /  BILL OF MATERIALS","BOM 备料","导入清单，核对库存，再处理明确缺料。检查不会扣减库存。");
     var inputPanel=new DockPanel();
-    var commands=new DockPanel{Margin=Gap(0,0,0,9)};
-    var fileBtn=Btn("打开 BOM 文件",ChooseBom);fileBtn.ToolTip="也可以把文件拖到输入区";
-    var clear=Btn("清空",delegate{bomPath="";bomCache=null;bomInput.Clear();bomInput.IsReadOnly=false;InvalidatePlan();Say("输入已清空");});
-    Dock(commands,Row(fileBtn,clear),System.Windows.Controls.Dock.Left);
-    computeButton=Btn("开始对账",Compute,true);
-    var builds=new TextBox{Text=buildCount,Width=64,ToolTip="拼装多少块板（1–10000）"};
-    System.Windows.Automation.AutomationProperties.SetName(builds,"板数");
+    var commands=new WrapPanel{Margin=Gap(0,0,0,8)};
+    var fileBtn=Btn("打开文件",ChooseBom);fileBtn.ToolTip="CSV、TSV、XLSX；也可把文件拖到输入框";
+    var clear=Btn("清空",delegate{bomPath="";bomCache=null;bomInput.IsReadOnly=false;bomInput.Clear();InvalidatePlan();Say("输入已清空");});
+    computeButton=Btn("检查库存",Compute,true);
+    var builds=new TextBox{Text=buildCount,Width=60,ToolTip="1–10000 块"};
+    System.Windows.Automation.AutomationProperties.SetName(builds,"生产板数");
     builds.TextChanged+=delegate{buildCount=builds.Text;InvalidatePlan();};
-    var right=Row(Txt("板数",12,muted,true),builds,computeButton);
-    Dock(commands,right,System.Windows.Controls.Dock.Right);commands.Children.Add(new Border());
+    foreach(FrameworkElement item in new FrameworkElement[]{fileBtn,clear,Txt("板数",12,muted,true),builds,computeButton}){
+      item.Margin=Gap(0,0,8,4);commands.Children.Add(item);
+    }
     Dock(inputPanel,commands,System.Windows.Controls.Dock.Top);
-    bomInput=new TextBox{Text=bomPath==""?bomText:"已加载文件："+Path.GetFileName(bomPath)+"\n来源表格不会修改。清空后可改为粘贴。",IsReadOnly=bomPath!="",
-      AcceptsReturn=true,AcceptsTab=false,TextWrapping=TextWrapping.NoWrap,VerticalContentAlignment=VerticalAlignment.Top,
-      VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,Height=108,AllowDrop=true};
-    System.Windows.Automation.AutomationProperties.SetName(bomInput,"BOM 输入");
+    bomInput=new TextBox{Text=bomPath==""?bomText:"已加载："+Path.GetFileName(bomPath)+"\n清空后可改为粘贴。",
+      IsReadOnly=bomPath!="",AcceptsReturn=true,AcceptsTab=false,TextWrapping=TextWrapping.NoWrap,
+      VerticalContentAlignment=VerticalAlignment.Top,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+      HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,Height=75,AllowDrop=true};
+    System.Windows.Automation.AutomationProperties.SetName(bomInput,"带表头的 BOM 文本");
     bomInput.TextChanged+=delegate{if(bomPath==""){bomText=bomInput.Text;InvalidatePlan();}};
     bomInput.PreviewDragOver+=delegate(object sender,DragEventArgs e){if(e.Data.GetDataPresent(DataFormats.FileDrop)){e.Effects=DragDropEffects.Copy;e.Handled=true;}};
-    bomInput.Drop+=delegate(object sender,DragEventArgs e){if(e.Data.GetDataPresent(DataFormats.FileDrop)){e.Handled=true;var a=(string[])e.Data.GetData(DataFormats.FileDrop);Guard(delegate{if(a.Length!=1)throw new FormatException("一次只打开一个 BOM 文件。");LoadBom(a[0]);});}};
-    var entry=new Grid();entry.Children.Add(bomInput);var prompt=Txt("把带表头的 BOM 粘到这里，或把 BOM 文件拖进来。",12,muted);prompt.VerticalAlignment=VerticalAlignment.Top;prompt.Margin=new Thickness(11,9,0,0);prompt.IsHitTestVisible=false;entry.Children.Add(prompt);
+    bomInput.Drop+=delegate(object sender,DragEventArgs e){if(e.Data.GetDataPresent(DataFormats.FileDrop)){e.Handled=true;var a=(string[])e.Data.GetData(DataFormats.FileDrop);Guard(delegate{if(a.Length!=1)throw new FormatException("请每次只拖入一个 BOM 文件。");LoadBom(a[0]);});}};
+    var entry=new Grid();entry.Children.Add(bomInput);
+    var prompt=Txt("把带表头的 BOM 粘贴到这里，或将文件拖入。",12,muted);prompt.VerticalAlignment=VerticalAlignment.Top;
+    prompt.Margin=Gap(11,9,0,0);prompt.IsHitTestVisible=false;entry.Children.Add(prompt);
     bomInput.TextChanged+=delegate{prompt.Visibility=bomInput.Text.Length==0?Visibility.Visible:Visibility.Collapsed;};
     prompt.Visibility=bomInput.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
     inputPanel.Children.Add(entry);
-    var inputCard=Card(inputPanel,Gap(12,11,12,12));inputCard.Margin=Gap(0,0,0,13);Dock(work,inputCard,System.Windows.Controls.Dock.Top);
-    var actions=new DockPanel{Margin=Gap(0,0,0,9)};
-    resultFilter=new ComboBox{ItemsSource=FilterLabels,SelectedIndex=0,Width=115};
+    importExpander=new Expander{Header="01  导入 BOM 与设置板数",IsExpanded=result==null,Content=inputPanel,Foreground=ink};inputPanel.Margin=Gap(0,8,0,0);
+    var importCard=Card(importExpander,Gap(12,8,12,8));importCard.Margin=Gap(0,0,0,8);Dock(work,importCard,System.Windows.Controls.Dock.Top); if(compact){importCard.Padding=Gap(8,5,8,5);importCard.Margin=Gap(0,0,0,4);}
+
+    var filters=new WrapPanel{Margin=Gap(0,0,0,4)};
+    resultFilter=new ComboBox{ItemsSource=FilterLabels,SelectedIndex=0,Width=112,Margin=Gap(0,0,7,4)};
     System.Windows.Automation.AutomationProperties.SetName(resultFilter,"对账结果筛选");
-    Dock(actions,resultFilter,System.Windows.Controls.Dock.Left);
-    undoButton=Btn("撤销最近领料",UndoLast);
-    copyButton=Btn("复制缺料单",CopyBuy);
+    filters.Children.Add(resultFilter);
+    foreach(var flag in new[]{1,2}){
+      int index=flag;
+      var b=Btn(flag==1?"只看缺料":"只看待核对",delegate{resultFilter.SelectedIndex=index;resultTable.Focus();});
+      b.Margin=Gap(0,0,7,4);filters.Children.Add(b);
+    }
+    var review=Btn("查看选中项",delegate{var r=resultTable.SelectedItem as ResultRow;if(r!=null)OpenBomReview(r);});review.Margin=Gap(0,0,5,4);review.IsEnabled=false;filters.Children.Add(review);
+    summary=Txt("",11,muted);summary.Margin=Gap(0,0,0,4);
+    var resultHeader=new StackPanel();if(!compact)resultHeader.Children.Add(Txt("02  核对结果",13,ink,true));if(compact){summary.Margin=Gap(4,0,0,1);filters.Children.Add(summary);}resultHeader.Children.Add(filters);if(!compact)resultHeader.Children.Add(summary);
+    Dock(work,resultHeader,System.Windows.Controls.Dock.Top);
+
+    var actions=new WrapPanel{Margin=Gap(0,4,0,0)};
+    copyButton=Btn("复制采购清单",CopyBuy);
+    exportBuyButton=Btn("导出采购 CSV",ExportBuy);
     releaseButton=Btn("确认领料",Release,true);
-    Dock(actions,Row(undoButton,copyButton,releaseButton),System.Windows.Controls.Dock.Right);
-    summary=Txt("",12,muted);summary.Margin=Gap(10,0,2,0);actions.Children.Add(summary);
-    Dock(work,actions,System.Windows.Controls.Dock.Top);
-    resultTable=Table("结果|Status|.92*|strong","物料|Name|1.6*","封装|Package|.80*","位号|Reference|1.05*","需求|Required|66","缺口|Missing|66","仓位 / 候选|Locations|1.25*");
+    undoButton=Btn("撤销领料",UndoLast);
+    foreach(var b in new[]{copyButton,exportBuyButton,releaseButton,undoButton}){b.Margin=Gap(0,0,7,2);actions.Children.Add(b);}
+    var actionPanel=new StackPanel();if(!compact)actionPanel.Children.Add(Txt("03  采购与领料",13,ink,true));actionPanel.Children.Add(actions);
+    var actionCard=Card(actionPanel,Gap(11,6,11,6));actionCard.Margin=Gap(0,compact?4:8,0,0);Dock(work,actionCard,System.Windows.Controls.Dock.Bottom);
+
+    if(shortWindow){
+      // At minimum height, editing the BOM and reviewing its result use the same space.
+      Action syncPanels=delegate{
+        resultHeader.Visibility=actionCard.Visibility=importExpander.IsExpanded?Visibility.Collapsed:Visibility.Visible;
+      };
+      importExpander.Expanded+=delegate{syncPanels();};
+      importExpander.Collapsed+=delegate{syncPanels();};
+      syncPanels();
+    }
+    resultTable=Table("结果|Status|1.0*|strong","物料|Name|1.6*","封装|Package|.66*","位号|Reference|.82*","需求|Required|48","缺口|Missing|48","仓位 / 候选|Locations|1.04*");
+    System.Windows.Automation.AutomationProperties.SetName(resultTable,"BOM 检查结果");
     var layer=new Grid();layer.Children.Add(resultTable);
-    var empty=Txt("还没有对账结果。\n对账只预览，不会改库存。",15,muted);empty.TextAlignment=TextAlignment.Center;empty.HorizontalAlignment=HorizontalAlignment.Center;empty.IsHitTestVisible=false;layer.Children.Add(empty);
-    work.Children.Add(Card(layer,new Thickness(0)));
-    resultFilter.SelectionChanged+=delegate {RefreshResults();empty.Visibility=result==null?Visibility.Visible:Visibility.Collapsed;};
-    computeButton.Click+=delegate{empty.Visibility=result==null?Visibility.Visible:Visibility.Collapsed;};
-    bomInput.TextChanged+=delegate{empty.Visibility=result==null?Visibility.Visible:Visibility.Collapsed;};
-    resultTable.SelectionChanged+=delegate {empty.Visibility=result==null?Visibility.Visible:Visibility.Collapsed;};
-    RefreshResults();empty.Visibility=result==null?Visibility.Visible:Visibility.Collapsed;
+    resultEmpty=Txt("",13,muted);resultEmpty.TextAlignment=TextAlignment.Center;resultEmpty.HorizontalAlignment=HorizontalAlignment.Center;
+    resultEmpty.IsHitTestVisible=false;layer.Children.Add(resultEmpty);
+    resultDetail=Txt("",12,muted);resultDetail.VerticalAlignment=VerticalAlignment.Top;
+    var scroll=new ScrollViewer{Content=resultDetail,MaxHeight=103,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+    var details=new Expander{Header="选中行的匹配依据、仓位与数量",Foreground=ink,Content=scroll,IsExpanded=false};
+    if(compact)resultTable.RowHeight=32;
+    resultTable.MouseDoubleClick+=delegate{var r=resultTable.SelectedItem as ResultRow;if(r!=null)Guard(delegate{OpenBomReview(r);});};
+    resultTable.PreviewKeyDown+=delegate(object sender,System.Windows.Input.KeyEventArgs e){
+      if(e.Key==System.Windows.Input.Key.Enter&&resultTable.SelectedItem is ResultRow){e.Handled=true;Guard(delegate{OpenBomReview((ResultRow)resultTable.SelectedItem);});}
+    };
+    resultTable.SelectionChanged+=delegate{review.IsEnabled=resultTable.SelectedItem!=null;ShowBomDetail();};
+    var panel=new DockPanel();var detailCard=Card(details,Gap(10,4,10,4));
+    detailCard.Margin=Gap(0,5,0,0);if(!compact)Dock(panel,detailCard,System.Windows.Controls.Dock.Bottom);
+    panel.Children.Add(Card(layer,new Thickness(0)));work.Children.Add(panel);
+    resultFilter.SelectionChanged+=delegate {RefreshResults();};
+    RefreshResults();
+  }
+  void ShowBomDetail() {
+    if(resultDetail==null)return;
+    var row=resultTable.SelectedItem as ResultRow;
+    if(row==null){resultDetail.Text="选中一行查看；按 Enter 打开核对窗口。";return;}
+    var l=row.Line;
+    var b=new StringBuilder();
+    b.AppendLine(row.Status+"  ·  "+row.Name+"  ·  "+row.Package+"  ·  位号 "+row.Reference+"  ·  需求 "+row.Required);
+    if(IsBomStale(l))b.AppendLine("有库存记录未确认或已超过 180 天，请重新盘点，不进入领料和采购清单。");
+    if(l.Status=="Ambiguous")b.AppendLine("仅供人工核对。请核对封装、耐压等规格后再更新物料对应关系；本行不扣库存。");
+    if(reviewedRows.Contains(l))b.AppendLine("本次已人工查看。此标记不匹配替代料，也不改变领料结果。");
+    if(l.Candidates.Count==0)b.Append("没有可显示的候选库存。");
+    foreach(var x in l.Candidates.Take(20)){
+      string q=x.Mode=="Exact"?x.Quantity+" 件":x.Mode=="Approximate"?"约 "+x.Quantity+" 件":"数量未知";
+      b.AppendLine((x.Location??"未填位置")+"  ·  "+(x.Name??"")+"  ·  "+(x.Package??"")+"  ·  "+q+
+        (String.IsNullOrWhiteSpace(x.Spec)?"":"  ·  "+x.Spec));
+    }
+    resultDetail.Text=b.ToString().TrimEnd();
   }
   void ChooseBom(){
     var d=new OpenFileDialog{Filter="BOM 文件 (*.csv;*.tsv;*.xlsx;*.txt)|*.csv;*.tsv;*.xlsx;*.txt",CheckFileExists=true,Multiselect=false};
@@ -135,19 +192,22 @@ namespace Inventory {
     result=BomMatcher.Plan(source,stocks,builds);
     consumed=false;
     release=Allocate(result,parts);
-    RefreshResults();Say("对账完成，库存未改动");
+    RefreshResults();if(importExpander!=null)importExpander.IsExpanded=false;Say("对账完成，库存未改动");
   }
   List<StockChange> Allocate(List<PlanLine> plan,IEnumerable<Part> all) {
     var lookup=all.ToDictionary(p=>p.Id);
-    return plan.Where(p=>p.Status=="ExactAvailable" && p.Allocations.All(a=>!IsStale(lookup[a.StockId]))).SelectMany(p=>p.Allocations).GroupBy(x=>x.StockId).Where(g=>!IsStale(lookup[g.Key])).Select(g=>{
+    return plan.Where(p=>p.Status=="ExactAvailable" && !IsBomStale(p) && p.Allocations.All(a=>!IsStale(lookup[a.StockId]))).SelectMany(p=>p.Allocations).GroupBy(x=>x.StockId).Where(g=>!IsStale(lookup[g.Key])).Select(g=>{
       var r=lookup[g.Key];
       return new StockChange{PartId=r.Id,ExpectedRevision=r.Revision,ExpectedBalance=r.QtyExact??0,Quantity=g.Sum(x=>(long)x.Quantity)};
     }).ToList();
   }
+  static bool IsBomStale(PlanLine l) {
+    return (l.Status=="ExactAvailable"||l.Status=="ExactShortage")&&l.Candidates.Any(c=>c.Mode=="Exact"&&(!c.LastConfirmed.HasValue||c.LastConfirmed.Value<DateTime.Now.AddDays(-180)));
+  }
   bool Matches(PlanLine l,int filter){
-    if(filter==1)return l.Shortage.GetValueOrDefault()>0;
-    if(filter==2)return l.Status=="Ambiguous"||l.Status=="ExistsOnly"||l.Status.StartsWith("Approximate",StringComparison.Ordinal)||l.Candidates.Any(c=>!c.LastConfirmed.HasValue||c.LastConfirmed.Value<DateTime.Now.AddDays(-180));
-    if(filter==3)return l.Status=="ExactAvailable";
+    if(filter==1)return l.Shortage.GetValueOrDefault()>0&&!IsBomStale(l);
+    if(filter==2)return l.Status=="Ambiguous"||l.Status=="ExistsOnly"||l.Status.StartsWith("Approximate",StringComparison.Ordinal)||IsBomStale(l);
+    if(filter==3)return l.Status=="ExactAvailable"&&!IsBomStale(l);
     if(filter==4)return l.Status=="Skipped";
     return true;
   }
@@ -155,6 +215,12 @@ namespace Inventory {
     resultTable.ItemsSource=result==null?null:result.Where(r=>Matches(r,resultFilter.SelectedIndex)).Select(r=>new ResultRow{Line=r}).ToList();
     summary.Text=result==null?"等待预览":result.Count+" 行  ·  "+result.Count(r=>Matches(r,1))+" 需采购  ·  "+result.Count(r=>Matches(r,2))+" 待核对";
     copyButton.IsEnabled=result!=null&&result.Any(r=>Matches(r,1));
+    exportBuyButton.IsEnabled=copyButton.IsEnabled;
+    resultEmpty.Text=result==null?"先导入 BOM，再点击「检查库存」。":"此筛选没有结果。";
+    bool noRows=result==null||!result.Any(r=>Matches(r,resultFilter.SelectedIndex));
+    resultEmpty.Visibility=noRows?Visibility.Visible:Visibility.Collapsed;
+    resultTable.Visibility=noRows?Visibility.Collapsed:Visibility.Visible;
+    ShowBomDetail();
     releaseButton.IsEnabled=!consumed&&release!=null&&release.Count>0;
     undoButton.IsEnabled=RecentBatch()!=null;
   }
@@ -166,6 +232,22 @@ namespace Inventory {
   string BuyList() {
     var lines=result.Where(r=>Matches(r,1)).Select(r=>new ResultRow{Line=r});
     return string.Join(Environment.NewLine,lines.Select(r=>string.Join("  ",r.Name,r.Package,r.Line.Bom.Lcsc??"","缺 "+r.Missing,r.Reference)));
+  }
+  void ExportBuy() {
+    if(result==null)return;
+    var rows=result.Where(r=>Matches(r,1)).Select(r=>new ResultRow{Line=r}).ToList();
+    if(rows.Count==0)return;
+    var d=new SaveFileDialog{Filter="CSV 文件 (*.csv)|*.csv",FileName="采购清单.csv",DefaultExt=".csv",AddExtension=true,OverwritePrompt=true};
+    if(d.ShowDialog(this)!=true)return;
+    WriteBuyCsv(d.FileName,rows);Say("采购清单已导出（只含明确缺口）");
+  }
+  void WriteBuyCsv(string path,List<ResultRow> rows) {
+    if(!string.Equals(Path.GetExtension(path),".csv",StringComparison.OrdinalIgnoreCase))throw new IOException("采购清单只能保存为 .csv。");
+    using(var w=new StreamWriter(path,false,new UTF8Encoding(true))){
+      w.WriteLine("物料,制造商料号,立创料号,封装,规格,位号,需求数量,明确缺口");
+      foreach(var r in rows){var p=r.Line.Bom;w.WriteLine(String.Join(",",new[]{r.Name,p.Mpn,p.Lcsc,p.Package,p.Spec,p.Reference,r.Required,r.Missing}.Select(Csv)));}
+    }
+    Say("已导出 "+rows.Count+" 行明确缺料。");
   }
   void CopyBuy(){ Clipboard.SetText(BuyList());Say("确定的缺料项已复制；估算、待核对项不计入。"); }
   string ApplyRelease(){ if(consumed||release==null||release.Count==0)throw new InvalidOperationException("没有待确认的精确领料项。");
@@ -185,5 +267,3 @@ namespace Inventory {
   }
  }
 }
-
-

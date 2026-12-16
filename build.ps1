@@ -12,6 +12,6 @@ $refs = @(
 $source = @(Get-ChildItem -LiteralPath "$base\src" -Filter '*.cs' -File | Sort-Object Name | ForEach-Object { $_.FullName })
 $icon = @()
 if (Test-Path -LiteralPath "$base\src\PartsDesk.ico") { $icon = @("/win32icon:$base\src\PartsDesk.ico") }
-& $compiler /nologo /warn:4 /langversion:5 /optimize+ /platform:x64 /target:winexe "/out:$base\out\PartsDesk.exe" "/resource:$base\src\Theme.xaml,PartsDesk.Theme" @icon @refs @source
+& $compiler /nologo /codepage:65001 /warn:4 /langversion:5 /optimize+ /platform:x64 /target:winexe "/out:$base\out\PartsDesk.exe" "/resource:$base\src\Theme.xaml,PartsDesk.Theme" @icon @refs @source
 if ($LASTEXITCODE -ne 0) { throw "C# build failed ($LASTEXITCODE)." }
 Write-Output "Built: $base\out\PartsDesk.exe"

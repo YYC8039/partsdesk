@@ -95,25 +95,47 @@ namespace Inventory {
       QtyExact=r[6]=="exact"?(long?)qty:null,QtyApprox=r[6]=="approx"?(long?)qty:null,Spec=r[8],Note="",LastConfirmedAt=r[1]=="22uH"?stale:stamp});}
   }
   const string DemoBom="Value,Package,Qty,Designator,Spec,MPN\n100nF,0603,4,\"C1,C2,C3,C4\",X7R 25V,\n10uF,0805,2,\"C7,C8\",X5R 25V,\n4.7k,0603,6,\"R1,R2,R3,R4,R5,R6\",1%,\nSS34,SMA,5,\"D1,D2,D3,D4,D5\",,SS34\nAO3400A,SOT-23,2,\"Q1,Q2\",,AO3400A\n47nF,0603,3,\"C9,C10,C11\",,\nSTM32G431RBT6,LQFP-64,1,U1,,STM32G431RBT6";
-  void Snapshot(string path) {
+  void Snapshot(string path) {SnapshotElement(root,path);}
+  void SnapshotElement(FrameworkElement visualSource,string path) {
     UpdateLayout();
-    var size=new Size(root.ActualWidth,root.ActualHeight);
+    visualSource.UpdateLayout();
+    var size=new Size(visualSource.ActualWidth,visualSource.ActualHeight);
     var bmp=new RenderTargetBitmap((int)Math.Ceiling(size.Width),(int)Math.Ceiling(size.Height),96,96,PixelFormats.Pbgra32);
-    var visual=new DrawingVisual();using(var dc=visual.RenderOpen()){dc.DrawRectangle(paper,null,new Rect(size));dc.DrawRectangle(new VisualBrush(root),null,new Rect(size));}
+    var visual=new DrawingVisual();using(var dc=visual.RenderOpen()){dc.DrawRectangle(paper,null,new Rect(size));dc.DrawRectangle(new VisualBrush(visualSource),null,new Rect(size));}
     bmp.Render(visual);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bmp));
     using(var f=File.Create(path))encoder.Save(f);
   }
   internal void Verify(string directory) {
     Action<bool,string> test=(ok,name)=>{if(!ok)throw new InvalidOperationException("Check failed: "+name);};
     test(store.ListParts().Count==13,"synthetic startup count");
-    ShowPage("stock");searchBox.Text="SS34";test(stockQuery=="SS34","inventory search entry");searchBox.Clear();ShowPage("stock");
+    ShowPage("stock");searchBox.Text="SS34";test(stockQuery=="SS34","inventory search entry");searchBox.Clear();stockSelection=0;ShowPage("stock");
     Snapshot(Path.Combine(directory,"inventory.png"));
-    ShowPage("bom");bomInput.Text=DemoBom;
+    ShowPage("bom");UpdateLayout();
+    test(importExpander.IsExpanded&&computeButton.IsVisible&&bomInput.ActualHeight>=50,"BOM input visible on initial load");
+    Snapshot(Path.Combine(directory,"bom-import.png"));
+    bomInput.Text=DemoBom;
     computeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     test(result!=null&&result.Count==7,"real BOM button entry");
     test(result.Any(x=>x.Status=="ExactAvailable")&&result.Any(x=>x.Status=="ExactShortage")&&result.Any(x=>x.Status=="ApproximateEnough")&&result.Any(x=>x.Status=="NotFound")&&result.Any(x=>x.Status=="ExistsOnly"),"five distinct results: "+string.Join(",",result.Select(r=>r.Status)));
     test(BuyList().Contains("SS34")&&BuyList().Contains("47nF"),"shopping shortfall");
+    UpdateLayout();
+    test(resultTable.ActualHeight>=95&&copyButton.IsVisible&&releaseButton.IsVisible,"BOM result rows and actions remain visible");
     Snapshot(Path.Combine(directory,"bom.png"));
+    var export=Path.Combine(directory,"synthetic-procurement.csv");
+    WriteBuyCsv(export,result.Where(r=>Matches(r,1)).Select(r=>new ResultRow{Line=r}).ToList());
+    var exported=File.ReadAllText(export);
+    test(exported.Contains("SS34")&&exported.Contains("47nF")&&!exported.Contains("STM32G431"),"real purchase CSV serializer and definite shortage only");
+    var found=resultTable.Items.Cast<ResultRow>().First(r=>r.Line.Status=="ExistsOnly");
+    resultTable.SelectedItem=found;Exception reviewError=null;
+    reviewProbe=(d,ack,choices)=>{try{
+      var candidateLabel=choices.SelectionBoxItem as string;
+      test(candidateLabel!=null&&candidateLabel.Contains("STM32G431RBT6")&&candidateLabel.Contains("02"),"candidate selector displays identity and bin");
+      test(ack.IsEnabled,"manual review entry"); SnapshotElement((FrameworkElement)d.Content,Path.Combine(directory,"bom-review.png"));
+      ack.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }catch(Exception e){reviewError=e;d.Close();}};
+    try{OpenBomReview(found);}finally{reviewProbe=null;}
+    if(reviewError!=null)throw reviewError;
+    test(reviewedRows.Contains(found.Line)&&store.ListParts().Count==13,"manual review stays isolated and does not deduct");
     var chosen=release.Select(x=>new{Id=x.PartId,Before=x.ExpectedBalance,Qty=x.Quantity}).ToList();
     string batch=ApplyRelease();test(chosen.All(x=>store.GetPart(x.Id).QtyExact==x.Before-x.Qty),"transactional issue");
     store.Undo(batch);lastBatch=null;test(chosen.All(x=>store.GetPart(x.Id).QtyExact==x.Before),"transactional undo");
@@ -123,11 +145,40 @@ namespace Inventory {
     var target=Path.Combine(directory,"synthetic-migrated.db");InventoryStore.Migrate(backup,target);
     using(var migrated=new InventoryStore(target))test(migrated.ListParts().Count==13,"storage migration");
     ShowPage("data");Snapshot(Path.Combine(directory,"data.png"));
-    File.WriteAllText(Path.Combine(directory,"verification.txt"),"PASS: WPF packaged entry, data bootstrap, stock search, CSV UI action, 5 BOM states, missing list, exact-only issue and undo, bulk preview, backup, migration, 3 WPF captures.");
+    Exception finderError=null;
+    finderProbe=(dialog,query,grid,open)=>{try{
+      query.Text="not-a-real-stock-code";
+      test(!open.IsEnabled&&grid.Items.Count==0,"global finder empty state");
+      query.Text="SS34 SMA";
+      test(open.IsEnabled&&grid.Items.Count==1&&((StockRow)grid.SelectedItem).Location.Contains("04"),"global finder model, package and bin");
+      SnapshotElement((FrameworkElement)dialog.Content,Path.Combine(directory,"finder.png"));
+      open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }catch(Exception e){finderError=e;if(dialog.IsVisible)dialog.Close();}};
+    try{OpenFinder();}finally{finderProbe=null;}
+    if(finderError!=null)throw finderError;
+    test(page=="stock"&&store.GetPart(stockSelection).Value=="SS34","global finder selects matching item");
+    stockQuery="";stockSelection=0;
+    ShowPage("stock");ToggleTheme();UpdateLayout();Snapshot(Path.Combine(directory,"dark-inventory.png"));ToggleTheme();
+    var device=PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice;File.WriteAllText(Path.Combine(directory,"viewport.txt"),"Actual native DPI: "+Math.Round(device.M11*96)+", "+Math.Round(device.M22*96)+"; logical window: "+ActualWidth+"x"+ActualHeight+"; compact="+compact+"; system work area "+SystemParameters.WorkArea.Width+"x"+SystemParameters.WorkArea.Height);
+    ShowPage("stock");Exception bulkError=null;
+    var seedBefore=store.ListParts().Count;int rounds=0;
+    bulkProbe=(d,input,preview,apply,grid)=>{try{
+      rounds++;input.Text=@"8.2k,4,A:18,0603
+8.2k,9,A:23,0603
+100nF,7,A:17,0603
+fault";
+      preview.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+      var states=grid.Items.Cast<Intake>().Select(r=>r.Status).ToArray();
+      test(states.SequenceEqual(new[]{"可新增","本批重复","库存冲突","格式错误"})&&apply.IsEnabled,"actual bulk preview action");
+      test(store.ListParts().Count==seedBefore,"preview writes nothing");
+      if(rounds==1){SnapshotElement((FrameworkElement)d.Content,Path.Combine(directory,"bulk.png"));d.Close();}
+      else {apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));if(d.IsVisible)throw new InvalidOperationException("Bulk confirmation did not close.");}
+    }catch(Exception e){bulkError=e;if(d.IsVisible)d.Close();}};
+    try{Bulk();test(store.ListParts().Count==seedBefore,"cancel writes nothing");Bulk();}
+    finally{bulkProbe=null;}
+    if(bulkError!=null)throw bulkError;
+    test(store.ListParts().Count==seedBefore+1&&store.ListParts().Count(r=>r.Value=="8.2k")==1,"actual bulk confirmation adds only accepted row");
+    File.WriteAllText(Path.Combine(directory,"verification.txt"),"PASS: WPF packaged entry, data bootstrap, stock search, global finder empty and open, 5 BOM states, visible candidate identity and review, purchase CSV serialization, exact-only issue/undo, actual bulk preview/cancel/commit, backup, migration, light/dark and modal WPF captures.");
   }
  }
 }
-
-
-
-

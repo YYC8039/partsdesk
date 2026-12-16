@@ -12,6 +12,7 @@ using Microsoft.Win32;
 
 namespace Inventory {
  internal sealed partial class Desk {
+  long stockSelection;
   sealed class StockRow {
     public Part Item;
     public string Name { get { return Item.Name; } }
@@ -27,27 +28,31 @@ namespace Inventory {
   static bool IsStale(Part p) { DateTime d;return !DateTime.TryParse(p.LastConfirmedAt,CultureInfo.InvariantCulture,DateTimeStyles.None,out d)||d<DateTime.Now.AddDays(-180); }
   static bool IsLow(Part p){return !p.Archived && p.QtyMode=="exact" && (p.QtyExact??0L)<=5;}
   void DrawInventory() {
-    var work=Work("01  /  INVENTORY","元器件库存","先搜器件，再看数量和盒位。只有「精确」库存会在领料时扣减。",
+    var work=Work("库存工作台","库存与位置","按料号、值或盒位找料。只有已核对的精确库存可确认领用。",
       Row(Btn("批量入库",Bulk),Btn("＋ 新增元器件",delegate {Edit(null);},true)));
     var parts=store.ListParts(true);
     var active=parts.Where(p=>!p.Archived).ToList();
-    Dock(work,StatGrid(Stat("在库品种",active.Count.ToString(),"按料号或规格记录"),
+    if(!shortWindow)Dock(work,StatGrid(Stat("在库品种",active.Count.ToString(),"按料号或规格记录"),
        Stat("有盒位",active.Count(p=>Locate(p)!="未记位置").ToString(),"拿料不用翻整柜"),
        Stat("低库存",active.Count(IsLow).ToString(),"精确数量 ≤ 5",amber),
        Stat("待盘点",active.Count(IsStale).ToString(),"未确认或超过 180 天")),System.Windows.Controls.Dock.Top);
-    var main=new Grid();main.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});main.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(244)});
+    var main=new Grid();main.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});if(!compact)main.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(254)});
     work.Children.Add(main);
     var list=new DockPanel();
-    var controls=new DockPanel{Margin=Gap(12,11,12,11)};
+    var controls=new DockPanel{Margin=Gap(10,8,10,8)};
     var scopes=new ComboBox{Width=126,Margin=Gap(8,0,0,0),ItemsSource=new[]{"全部","低库存","待盘点","已归档"},SelectedItem=stockScope};
     System.Windows.Automation.AutomationProperties.SetName(scopes,"库存筛选");Dock(controls,scopes,System.Windows.Controls.Dock.Right);
-    searchBox=new TextBox{Text=stockQuery,ToolTip="Ctrl+F · 名称、值、封装、位置或备注"}; 
+    searchBox=new TextBox{Text=stockQuery,ToolTip="Ctrl+F · 名称、值、封装、位置或备注"};
     System.Windows.Automation.AutomationProperties.SetName(searchBox,"搜索库存");
     var searchFrame=new Grid();searchFrame.Children.Add(searchBox);
     var prompt=Txt("搜索料号、值、封装或盒位  /  Ctrl+F",12,muted);prompt.Margin=Gap(11,0,0,0);prompt.IsHitTestVisible=false;searchFrame.Children.Add(prompt);
     controls.Children.Add(searchFrame);Dock(list,controls,System.Windows.Controls.Dock.Top);
-    var count=Txt("",12,muted);count.Margin=Gap(13,9,10,8);Dock(list,count,System.Windows.Controls.Dock.Bottom);
+    var count=Txt("",11,muted);count.Margin=Gap(10,5,7,5);var low=new DockPanel{Margin=Gap(0,0,0,1)};Dock(list,low,System.Windows.Controls.Dock.Bottom);
     var table=Table("元器件|Name|2.2*","值 / 型号|Value|1.2*","封装|Package|.85*","库存|Qty|.8*|strong","盒位|Location|1*","盘点|Fresh|.75*");
+    var peek=Btn("详情",delegate{var s=table.SelectedItem as StockRow;if(s!=null)NarrowDetail(s.Item);});peek.MinHeight=29;peek.Margin=Gap(0,3,4,3);peek.Padding=Gap(9,2,9,2);
+    var copy=Btn("复制位置",delegate{var s=table.SelectedItem as StockRow;if(s!=null){Clipboard.SetText(s.Location);Say("位置已复制："+s.Location);}});copy.MinHeight=29;copy.Margin=Gap(0,3,8,3);copy.Padding=Gap(9,2,9,2);
+    Dock(low,copy,System.Windows.Controls.Dock.Right);if(compact)Dock(low,peek,System.Windows.Controls.Dock.Right);low.Children.Add(count);
+    if(compact)table.RowHeight=32;
     var tableArea=new Grid();tableArea.Children.Add(table);
     var empty=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(14)};
     empty.Children.Add(Txt(parts.Count==0?"还没有元器件":"没有符合条件的记录",17,ink,true));
@@ -57,21 +62,21 @@ namespace Inventory {
     main.Children.Add(Card(list,new Thickness(0)));
     var detail=new ContentControl();
     var df=Card(detail,Gap(14,15,14,15));df.Margin=Gap(13,0,0,0);
-    Grid.SetColumn(df,1);main.Children.Add(df);
-    Action show=delegate { var r=table.SelectedItem as StockRow; detail.Content=Detail(r==null?null:r.Item);};
+    if(!compact){Grid.SetColumn(df,1);main.Children.Add(df);}
+    Action show=delegate { var r=table.SelectedItem as StockRow; if(r!=null)stockSelection=r.Item.Id; if(!compact)detail.Content=Detail(r==null?null:r.Item);peek.IsEnabled=r!=null;copy.IsEnabled=r!=null&&r.Location!="未记位置";};
     Action apply=delegate {
       stockQuery=searchBox.Text;
       stockScope=(string)scopes.SelectedItem??"全部";
       prompt.Visibility=stockQuery.Length==0?Visibility.Visible:Visibility.Collapsed;
-      string[] terms=stockQuery.Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
+
       var filtered=parts.Where(p=>(stockScope=="已归档"?p.Archived:!p.Archived)
         && (stockScope!="低库存"||IsLow(p)) && (stockScope!="待盘点"||IsStale(p))
-        && terms.All(t=>string.Join(" ",p.Name,p.Value,p.ValueNorm,p.Package,p.Spec,p.Category,p.Box,p.Slot,p.Note).IndexOf(t,StringComparison.OrdinalIgnoreCase)>=0))
+        && FindMatches(p,stockQuery))
         .Select(p=>new StockRow{Item=p}).ToList();
       var previous=table.SelectedItem as StockRow;
       table.ItemsSource=filtered;empty.Visibility=filtered.Count==0?Visibility.Visible:Visibility.Collapsed;
-      if(filtered.Count>0) table.SelectedItem=previous==null?filtered[0]:filtered.FirstOrDefault(r=>r.Item.Id==previous.Item.Id)??filtered[0];
-      count.Text=filtered.Count+" 条记录  /  双击条目可编辑";
+      if(filtered.Count>0){table.SelectedItem=filtered.FirstOrDefault(r=>r.Item.Id==(previous==null?stockSelection:previous.Item.Id))??filtered[0];if(table.IsLoaded)table.ScrollIntoView(table.SelectedItem);}
+      count.Text=filtered.Count+" 条  ·  Enter / 双击编辑";
       show();
     };
     searchBox.TextChanged+=delegate{apply();};scopes.SelectionChanged+=delegate{apply();};table.SelectionChanged+=delegate{show();};
@@ -81,9 +86,9 @@ namespace Inventory {
   }
   UIElement Detail(Part p) {
     var dock=new DockPanel();var body=new StackPanel();
-    body.Children.Add(Txt("器件详情",11,leaf,true));
+    body.Children.Add(Txt("选中器件",11,leaf,true));
     if(p==null) { var n=Txt("尚未选择器件",17,ink,true);n.Margin=Gap(0,9,0,0);body.Children.Add(n); dock.Children.Add(body);return dock; }
-    var name=Txt(p.Name,22,ink,true);name.Margin=Gap(0,8,0,4);body.Children.Add(name);
+    var name=Txt(p.Name,20,ink,true);name.Margin=Gap(0,8,0,4);body.Children.Add(name);
     body.Children.Add(Txt(string.Join("  ·  ",new[]{p.Value,p.Package,p.Category}.Where(x=>!string.IsNullOrWhiteSpace(x))),12,muted));
     var position=new StackPanel();position.Children.Add(Txt("取料位置",11,muted,true));position.Children.Add(Txt(Locate(p),21,leaf,true));
     body.Children.Add(new Border{Child=position,Background=C("#E8F3EC"),CornerRadius=new CornerRadius(7),Padding=new Thickness(10),Margin=Gap(0,14,0,11)});
@@ -104,7 +109,7 @@ namespace Inventory {
     Dock(dock,actions,System.Windows.Controls.Dock.Bottom);dock.Children.Add(new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});return dock;
   }
   Window Dialog(string name,double w,double h) {
-    return new Window{Owner=this,Title=name,Width=w,Height=h,MinWidth=Math.Min(440,w),MinHeight=Math.Min(380,h),WindowStartupLocation=WindowStartupLocation.CenterOwner,
+    return new Window{Owner=this,Title=name,Width=Math.Min(w,SystemParameters.WorkArea.Width-20),Height=Math.Min(h,SystemParameters.WorkArea.Height-20),MinWidth=Math.Min(360,w),MinHeight=Math.Min(300,h),WindowStartupLocation=WindowStartupLocation.CenterOwner,
         ShowInTaskbar=false,Background=paper,FontFamily=new FontFamily(Family),FontSize=13,UseLayoutRounding=true};
   }
   TextBox Field(Panel parent,string name,string value) {
@@ -149,63 +154,5 @@ namespace Inventory {
     d.Loaded+=delegate{name.Focus();};
     if(d.ShowDialog()==true){ShowPage("stock");Say("记录已保存");}
   }
-  sealed class Intake {
-    public string Name{get;set;}public string Value{get;set;}public string Package{get;set;}public string Location{get;set;}public string Result{get;set;}
-    public Part Part;
   }
-  List<Intake> ParseIntake(string input,bool exact) {
-    var output = new List<Intake>();
-    var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-    foreach(var p in store.ListParts(true)) used.Add((string.IsNullOrWhiteSpace(p.Value)?p.Name:p.Value).Trim()+"|"+(p.Package??"").Trim());
-    var lines=input.Replace("\r","").Split('\n');
-    for(int i=0;i<lines.Length;i++){
-      if(string.IsNullOrWhiteSpace(lines[i]))continue;
-      var split=lines[i].Split(new[]{',','，','\t'},StringSplitOptions.None).Select(x=>x.Trim()).ToArray();
-      var row=new Intake{ Name=(i+1).ToString(),Value=split[0],Package=split.Length>3?split[3]:"",Location=split.Length>2?split[2]:"" };
-      long qty;
-      if(split.Length<3||split.Length>4||row.Value==""||row.Location==""||!long.TryParse(split[1],out qty)||qty<0||qty>int.MaxValue){
-         row.Result="格式错误，未导入";output.Add(row);continue;
-      }
-      if(!used.Add(row.Value+"|"+row.Package))row.Result="库存或本批已有，跳过";
-      else {
-        row.Result="新增 "+qty+(exact?" · 精确":" · 估算");
-        string[] boxSlot=row.Location.Split(new[]{':'},2);
-        row.Part=new Part{Name=row.Value,Value=row.Value,ValueNorm=row.Value,Package=row.Package,Box=boxSlot.Length==2?boxSlot[0].Trim():"",Slot=boxSlot[boxSlot.Length-1].Trim(),
-          QtyMode=exact?"exact":"approx",QtyExact=exact?(long?)qty:null,QtyApprox=exact?null:(long?)qty,LastConfirmedAt=DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss",CultureInfo.InvariantCulture)};
-      }
-      output.Add(row);
-    }
-    return output;
-  }
-  void Bulk() {
-    var d=Dialog("批量入库 · 先预览再保存",835,645);
-    var shell=new DockPanel{Margin=new Thickness(22)};
-    var text=Txt("一行一条：值或型号, 数量, 盒号:格号, 封装（可省）",14,ink,true);
-    text.Margin=Gap(0,0,0,5);Dock(shell,text,System.Windows.Controls.Dock.Top);
-    var source=new TextBox{AcceptsReturn=true,VerticalContentAlignment=VerticalAlignment.Top,Height=125,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
-    System.Windows.Automation.AutomationProperties.SetName(source,"待入库文本");
-    Dock(shell,source,System.Windows.Controls.Dock.Top);
-    var hint=Txt("例如：100nF, 50, A:2-2, 0805   ·   已有或冲突条目不会被自动改写。",12,muted);hint.Margin=Gap(0,6,0,9);Dock(shell,hint,System.Windows.Controls.Dock.Top);
-    var exact=new CheckBox{Content="精确数量（不勾选则按估算）",Margin=Gap(0,2,0,8),Foreground=ink};
-    Dock(shell,exact,System.Windows.Controls.Dock.Top);
-    var table=Table("行|Name|45","值 / 型号|Value|1.2*","封装|Package|.65*","位置|Location|.75*","预览|Result|1.4*");
-    List<Intake> preview=null;
-    var apply=Btn("确认入库",delegate {
-      if(preview==null)return;
-
-        var fresh=ParseIntake(source.Text,exact.IsChecked==true);
-        if(fresh.Count!=preview.Count || !fresh.Select(a=>a.Result).SequenceEqual(preview.Select(a=>a.Result)))throw new InvalidOperationException("库存有变化，请重新预览。");
-        var rows=fresh.Where(a=>a.Part!=null).Select(a=>a.Part).ToList();store.AddMany(rows);
-      d.DialogResult=rows.Count>0;
-    },true);apply.IsEnabled=false;
-    source.TextChanged+=delegate{preview=null;table.ItemsSource=null;apply.IsEnabled=false;};
-    exact.Checked+=delegate{preview=null;table.ItemsSource=null;apply.IsEnabled=false;};exact.Unchecked+=delegate{preview=null;table.ItemsSource=null;apply.IsEnabled=false;};
-    var previewBtn=Btn("预览",delegate {preview=ParseIntake(source.Text,exact.IsChecked==true);table.ItemsSource=preview;apply.IsEnabled=preview.Any(a=>a.Part!=null);});
-    var actions=Row(previewBtn,apply,Btn("取消",delegate{d.Close();}));actions.Margin=Gap(0,12,0,0);Dock(shell,actions,System.Windows.Controls.Dock.Bottom);
-    shell.Children.Add(Card(table,new Thickness(0)));d.Content=shell;
-    if(d.ShowDialog()==true){ShowPage("stock");Say("批量入库已保存");}
-  }
- }
 }
-
-
