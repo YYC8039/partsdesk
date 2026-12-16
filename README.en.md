@@ -18,6 +18,16 @@ On Windows 10/11 x64 with .NET Framework 4.8, build from the repository root:
 
 Use `--demo` for synthetic data only. Normal startup opens a separate blank inventory on first use. The data files are `%LOCALAPPDATA%\PartsDeskWorkbench\parts.db` and `demo.db`. To start, add stock or import a spreadsheet. To move your inventory to another computer, restore a PartsDesk backup from **Data management**. This is a source build, not a signed installer.
 
+## Portable beta and data
+
+If published, download and fully extract PartsDesk-0.1.0-beta-windows-x64.zip from Releases, then double-click PartsDesk.exe. Keep PartsDesk.portable beside the EXE. Normal stock is stored in Data/parts.db; --demo uses a separate Data/demo.db. Unpackaged source builds default to %LOCALAPPDATA%\PartsDeskWorkbench, and an explicit --data-dir takes priority for an isolated profile. Save a manual snapshot before moving or updating; do not overwrite your working Data folder.
+
+The beta targets Windows 11 x64 and uses system .NET Framework components. It is unsigned and not self-contained. Windows 10, clean offline setups and a range of DPI settings are not confirmed for this candidate.
+
+While the app is running with a nonempty normal database, it creates at most one automatic SQLite snapshot per day. The auto-backups folder alongside the active database retains the latest 30 partsdesk-auto-date-random.db snapshots without pruning manual backups.
+
+Synthetic EasyEDA/JLCEDA BOM headers can be used to test mapping; real LCSC store orders have not been verified. Stock import reads the first visible XLSX sheet, while BOM import lets you choose a sheet. Paste formulas as values before importing. Imports are limited to 16 MiB per file.
+
 ## Workflows in this branch
 
 - Find a component or bin with Ctrl+K. Add, adjust, recount and archive inventory. Related records retain their catalog identity across locations.
@@ -25,7 +35,7 @@ Use `--demo` for synthetic data only. Normal startup opens a separate blank inve
 - Choose BOM worksheets, header rows and fields. Review per-board quantities, board count and extra pieces per line. Only verified exact stock is deducted when confirmed. Definite shortages can be exported to CSV or XLSX.
 - Create consistent SQLite snapshots and restore a validated backup while preserving a rollback copy. CSV/XLSX exports are not full backups.
 
-See the [synthetic samples](samples/README.md). Saved projects and budgets, scheduled backups and a signed installer are not available in this phase.
+See the [synthetic samples](samples/README.md). Saved projects, budgets and a signed installer are not available in this phase.
 
 ```powershell
 .\test.ps1 -CoreOnly
