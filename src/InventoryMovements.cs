@@ -55,7 +55,7 @@ public sealed partial class InventoryStore {
  void ApplyMovement(Part p,long delta,string batch,string action){
    long q=checked(p.QtyExact.Value+delta);
    if(q<0)throw new InvalidOperationException("Insufficient stock."); if(delta>0&&q>Int32.MaxValue)throw new InvalidOperationException("Stock exceeds the supported quantity.");
-   Match(Execute("UPDATE part SET qty_exact=?,updated_at=?,revision=revision+1 WHERE id=? AND revision=? AND archived=0 AND qty_mode='exact'",q,Now(),p.Id,p.Revision));
+   Match(Execute("UPDATE part SET qty_exact=?,updated_at=?,revision=revision+1 WHERE id=? AND revision=? AND revision<9223372036854775807 AND archived=0 AND qty_mode='exact'",q,Now(),p.Id,p.Revision));
    LogMovement(batch,action,p.Id,delta,LocationSnapshot(p.Box,p.Slot));
  }
  string Move(long id,long rev,long qty,string action,bool debit){
