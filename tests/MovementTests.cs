@@ -7,7 +7,7 @@ class MovementTests {
  static void Reject(Action a){try{a();}catch(InvalidOperationException){return;}throw new Exception("Expected rejection.");}
  static void Main(){
    var root=Path.Combine(Path.GetTempPath(),"movement-proof-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
-   var a=Path.Combine(root,"parts.db");var legacy=Path.Combine(root,"legacy.db");var migrated=Path.Combine(root,"migrated.db");
+   var a=Path.Combine(root,"parts.db");var preUpgrade=Path.Combine(root,"managed-schema-v0.db");
    using(var s=new InventoryStore(a)){
      long id=s.Add(new Part{Name="Cap",Box="Lab/A",Slot="01",QtyExact=7});Assert(s.GetPart(id).CatalogId==id);
      s.Execute("INSERT INTO alias(part_id,field,pattern) VALUES(?,?,?)",id,"mpn","Cap100u"); var b=s.Transfer(id,0,"Lab/B","02",3);
@@ -53,20 +53,18 @@ class MovementTests {
      s.Issue(limit,0,1);
      Assert(s.GetPart(limit).QtyExact==((long)Int32.MaxValue)+4);
    }
-   using(var old=new InventoryStore(legacy)){
+   using(var old=new InventoryStore(preUpgrade)){
      long id=old.Add(new Part{Name="old",QtyExact=3,Box="oldbox",Slot="oldslot"});
      old.Execute("INSERT INTO alias(part_id,field,pattern) VALUES(?,?,?)",id,"name","oldalias");
      old.Execute("DROP INDEX idx_part_catalog");
      old.Execute("ALTER TABLE part DROP COLUMN catalog_id");
      old.Execute("PRAGMA user_version=0");
    }
-   var bytes=File.ReadAllBytes(legacy);
-   InventoryStore.Migrate(legacy,migrated);
-   Assert(bytes.SequenceEqual(File.ReadAllBytes(legacy)));
-   using(var s=new InventoryStore(migrated)){
+   using(var s=new InventoryStore(preUpgrade)){
+     Assert(Convert.ToInt64(s.Query("PRAGMA user_version")[0]["user_version"])==1);
      var old=s.ListParts().Single();
      Assert(old.CatalogId==old.Id&&old.Box=="oldbox"&&old.QtyExact==3&&s.Query("SELECT * FROM alias").Count==1);
    }
-   Console.WriteLine("Movement tests passed: stable catalog IDs, atomic transfer, stale and same-site rejection, receipt rollback, exact-only, legacy undo, migration with unchanged source.");
+   Console.WriteLine("Movement tests passed: stable catalog IDs, atomic transfer, stale and same-site rejection, receipt rollback, exact-only, older undo payloads, managed schema upgrade.");
  }
 }

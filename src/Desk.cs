@@ -36,10 +36,6 @@ namespace Inventory {
           window.Width=int.Parse(args[2],CultureInfo.InvariantCulture);
           window.Height=int.Parse(args[3],CultureInfo.InvariantCulture);
         }
-        if(option.Import!=null){
-          try{window.CopyLegacy(option.Import);}finally{window.Close();}
-          return 0;
-        }
         if(option.VerifyDemo||option.VerifyClean)window.ContentRendered+=delegate{
           window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{
             try{if(option.VerifyClean)window.VerifyClean(option.Proof);else window.Verify(option.Proof);app.Shutdown(0);}

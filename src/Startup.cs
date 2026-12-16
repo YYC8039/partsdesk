@@ -9,7 +9,7 @@ namespace Inventory {
  internal sealed class Startup {
   const string ProfileFile=".partsdesk-workbench-profile";
   const string Signature="PartsDesk.Workbench.1";
-  public string Database,Proof,Import;
+  public string Database,Proof;
   public bool Demo,VerifyDemo,VerifyClean;
 
   internal static bool VerificationRequest(string[] args) {
@@ -20,10 +20,9 @@ namespace Inventory {
    bool clean=args.Length==2&&args[0]=="--verify-clean";
    bool demo=args.Length==1&&args[0]=="--demo";
    bool location=args.Length==2&&args[0]=="--data-dir";
-   bool migrate=args.Length==2&&args[0]=="--import-legacy";
-   if(args.Length!=0&&!verify&&!clean&&!demo&&!location&&!migrate)
-    throw new ArgumentException("用法：PartsDesk.exe [--demo | --data-dir 本机空目录 | --import-legacy 旧库.db]");
-   var s=new Startup{Demo=demo||verify,VerifyDemo=verify,VerifyClean=clean,Import=migrate?Path.GetFullPath(args[1]):null};
+   if(args.Length!=0&&!verify&&!clean&&!demo&&!location)
+    throw new ArgumentException("用法：PartsDesk.exe [--demo | --data-dir 本机空目录]");
+   var s=new Startup{Demo=demo||verify,VerifyDemo=verify,VerifyClean=clean};
    if(verify||clean){
     s.Proof=Path.GetFullPath(args[1]);
     EnsureRegularDirectory(s.Proof);
@@ -56,7 +55,7 @@ namespace Inventory {
    RejectSpecialFile(mark);
    if(!File.Exists(mark)){
     if(Directory.EnumerateFileSystemEntries(home).Any())
-     throw new IOException("目录已含文件但不是拾件工作台档案。请选择新的空目录，或从应用内只读复制旧库。");
+     throw new IOException("目录已含文件但不是拾件工作台档案。请选择新的空目录或已有的拾件工作台数据目录。");
     using(var file=new FileStream(mark,FileMode.CreateNew,FileAccess.Write,FileShare.Read))
     using(var writer=new StreamWriter(file,new UTF8Encoding(false)))writer.Write(Signature);
    }

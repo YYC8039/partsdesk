@@ -16,7 +16,7 @@
 .\out\PartsDesk.exe         # 正常库存，首次启动为空
 ```
 
-正常库存位于 `%LOCALAPPDATA%\PartsDeskWorkbench\parts.db`。`--demo` 只打开同目录下独立的 `demo.db`。不会自动打开、覆盖或迁移以前安装的库存。需要导入旧版时，在空库中选择「数据管理 → 复制旧库」；旧文件只读。仓库提供源码和本机构建方式，不是已签名的安装包。
+正常库存位于 `%LOCALAPPDATA%\PartsDeskWorkbench\parts.db`。`--demo` 只打开同目录下独立的 `demo.db`。首次使用可逐项新增，也可批量导入表格。要换电脑，可从「数据管理」恢复已保存的拾件备份。仓库提供源码和本机构建方式，不是已签名的安装包。
 
 ## 目前可用
 

@@ -65,8 +65,8 @@ namespace Inventory {
     var tableArea=new Grid();tableArea.Children.Add(table);
     var empty=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(14)};
     empty.Children.Add(Txt(parts.Count==0?"还没有元器件":"没有符合条件的记录",17,ink,true));
-    var emptyText=Txt(parts.Count==0?"可以新增，也可复制旧版 SQLite 库。":"试试更短的关键字，或切回全部库存。",12,muted);emptyText.Margin=Gap(0,7,0,12);empty.Children.Add(emptyText);
-    if(parts.Count==0) empty.Children.Add(Btn("从旧库迁移",delegate {ShowPage("data");},true));
+    var emptyText=Txt(parts.Count==0?"可以逐项新增，也可从 CSV 或 Excel 批量入库。":"试试更短的关键字，或切回全部库存。",12,muted);emptyText.Margin=Gap(0,7,0,12);empty.Children.Add(emptyText);
+    if(parts.Count==0) empty.Children.Add(Btn("批量入库",Bulk,true));
     tableArea.Children.Add(empty);list.Children.Add(tableArea);
     main.Children.Add(Card(list,new Thickness(0)));
     var detail=new ContentControl();

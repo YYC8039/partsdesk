@@ -82,14 +82,18 @@ public sealed partial class InventoryStore:IDisposable {
  int res,fin;try{res=sqlite3_backup_step(b,-1);}finally{fin=sqlite3_backup_finish(b);}
  if(res!=101)dest.Check(res);dest.Check(fin);
  }
- static void CopyNew(InventoryStore src,string path,bool migrate){
- path=Path.GetFullPath(path);
- var temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
- try{using(var d=new InventoryStore(temp,6)){src.CopyTo(d);if(migrate){d.Execute("PRAGMA trusted_schema=OFF");if(d.Query("SELECT name FROM sqlite_master WHERE type IN ('trigger','view')").Count!=0)throw new InvalidDataException("Unexpected schema objects; the legacy file was not altered.");if(d.Query("SELECT name FROM sqlite_master WHERE type='table' AND name='part'").Count!=1)throw new InvalidDataException("Not a PartsBox database");d.Schema();if(d.Query("PRAGMA foreign_key_check").Count!=0)throw new InvalidDataException("A legacy alias points to a missing part.");d.Query("SELECT id,part_id,field,pattern FROM alias LIMIT 0");d.Query("SELECT id,ts,batch_id,action,part_id,delta,payload,undone FROM oplog LIMIT 0");}var q=d.Query("PRAGMA quick_check");if(q.Count!=1||!q[0].Values.Contains("ok"))throw new InvalidDataException("SQLite integrity check failed");}
- File.Move(temp,path);
- }finally{if(File.Exists(temp))File.Delete(temp);}
+ static void CopyNew(InventoryStore src,string path){
+  path=Path.GetFullPath(path);
+  string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+  try{
+   using(var d=new InventoryStore(temp,6)){
+    src.CopyTo(d);
+    var check=d.Query("PRAGMA quick_check");
+    if(check.Count!=1||!check[0].Values.Contains("ok"))throw new InvalidDataException("SQLite integrity check failed");
+   }
+   File.Move(temp,path);
+  }finally{if(File.Exists(temp))File.Delete(temp);}
  }
- public void Backup(string path){CopyNew(this,path,false);}
- public static void Migrate(string source,string destination){if(File.Exists(destination))throw new IOException("Destination already exists; use a new path.");using(var src=new InventoryStore(source,1)){src.Execute("PRAGMA query_only=ON");src.Execute("PRAGMA trusted_schema=OFF");CopyNew(src,destination,true);}}
+ public void Backup(string path){CopyNew(this,path);}
 }
 }

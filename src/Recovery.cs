@@ -103,7 +103,7 @@ public sealed partial class InventoryStore {
   try {
    using(var input=new InventoryStore(source,1)) {
     RecoveryValidate(input);
-    CopyNew(input,stage,false);
+    CopyNew(input,stage);
    }
    InspectBackup(stage);
    // Run the same schema initialization that the application uses, only on the private copy.

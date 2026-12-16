@@ -16,7 +16,7 @@ On Windows 10/11 x64 with .NET Framework 4.8, build from the repository root:
 .\out\PartsDesk.exe
 ```
 
-Use `--demo` for synthetic data only. Normal startup opens a separate blank inventory on first use. The data files are `%LOCALAPPDATA%\PartsDeskWorkbench\parts.db` and `demo.db`. Existing installations and older databases are not opened or migrated automatically. To bring over a compatible old database, explicitly choose **Copy old database** while your new inventory is empty. The source is read-only. This is a source build, not a signed installer.
+Use `--demo` for synthetic data only. Normal startup opens a separate blank inventory on first use. The data files are `%LOCALAPPDATA%\PartsDeskWorkbench\parts.db` and `demo.db`. To start, add stock or import a spreadsheet. To move your inventory to another computer, restore a PartsDesk backup from **Data management**. This is a source build, not a signed installer.
 
 ## Workflows in this branch
 

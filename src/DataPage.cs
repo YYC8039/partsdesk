@@ -13,24 +13,23 @@ using Microsoft.Win32;
 namespace Inventory {
  internal sealed partial class Desk {
   void DrawData() {
-    var work=Work("03  /  DATA & BACKUP","数据与备份","库存保存在这台电脑。旧库只读复制，备份和导出均由你选择保存位置。");
+    var work=Work("03  /  DATA & BACKUP","数据与备份","库存保存在本机。你可备份、恢复，或将库存导出为表格。");
     var body=new StackPanel();
     var g=new Grid();g.ColumnDefinitions.Add(new ColumnDefinition());g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(13)});g.ColumnDefinitions.Add(new ColumnDefinition());
     var entries=new[]{
-      DataCard("01  /  MIGRATE","复制旧库","旧库只读复制到一个空的工作台库存。保留记录、别名与兼容历史。","选择旧库…",ImportOld,true),
-      DataCard("02  /  SNAPSHOT","创建备份","保存当前 SQLite 一致快照。它包含数量口径与流水，适合恢复。","保存备份…",Backup,false),
-      DataCard("03  /  RESTORE","从备份恢复","先校验本机备份，再替换当前库存。恢复前的完整库存会另存为回退文件。","选择备份…",RestoreProfile,false),
-      DataCard("04  /  EXPORT","导出库存表","导出 CSV 或 Excel 供查看和筛选。表格不等于数据库备份。","导出表格…",Export,false),
-      DataCard("05  /  TEMPLATE","批量入库模板","新建或补货都只能按预览确认写入。补货须填写现有库存记录 ID。","保存模板…",SaveIntakeTemplate,false),
-      DataCard("06  /  ON DEVICE","本地数据库",demo?"当前仅使用演示库。正式启动不会自动迁入任何已有库存。":"当前库存保存在这台电脑。原程序和原库不会自动打开或迁移。","复制数据路径",delegate{PathCopy(database);},false)
+      DataCard("01  /  SNAPSHOT","创建备份","保存当前 SQLite 一致快照。它包含数量口径与流水，适合恢复。","保存备份…",Backup,true),
+      DataCard("02  /  RESTORE","从备份恢复","先校验本机备份，再替换当前库存。恢复前的完整库存会另存为回退文件。","选择备份…",RestoreProfile,false),
+      DataCard("03  /  EXPORT","导出库存表","导出 CSV 或 Excel 供查看和筛选。表格不等于数据库备份。","导出表格…",Export,false),
+      DataCard("04  /  TEMPLATE","批量入库模板","新建或补货都只能按预览确认写入。补货须填写现有库存记录 ID。","保存模板…",SaveIntakeTemplate,false),
+      DataCard("05  /  ON DEVICE","本地数据库",demo?"当前仅使用演示库。演示与正式库存互不影响。":"当前正式库保存在这台电脑。","复制数据路径",delegate{PathCopy(database);},false)
     };
-    for(int i=0;i<3;i++) {
+    for(int i=0;i<(entries.Length+1)/2;i++) {
       if(i!=0)g.RowDefinitions.Add(new RowDefinition{Height=new GridLength(12)});
       g.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-      for(int j=0;j<2;j++){Grid.SetRow(entries[i*2+j],2*i);Grid.SetColumn(entries[i*2+j],2*j);g.Children.Add(entries[i*2+j]);}
+      for(int j=0;j<2&&i*2+j<entries.Length;j++){Grid.SetRow(entries[i*2+j],2*i);Grid.SetColumn(entries[i*2+j],2*j);g.Children.Add(entries[i*2+j]);}
     }
     body.Children.Add(g);
-    var reminder=Txt("打开恢复文件前，程序会核验 SQLite，保留替换前的回退副本。不会自动读取旧版库存。",12,muted);reminder.Margin=Gap(0,12,0,0);body.Children.Add(reminder);
+    var reminder=Txt("打开恢复文件前会校验备份，并保留替换前的回退副本。",12,muted);reminder.Margin=Gap(0,12,0,0);body.Children.Add(reminder);
     work.Children.Add(new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
   }
   Border DataCard(string index,string name,string desc,string action,Action run,bool primary) {
@@ -40,29 +39,10 @@ namespace Inventory {
     var button=Btn(action,run,primary);button.HorizontalAlignment=HorizontalAlignment.Left;button.Margin=Gap(0,10,0,0);content.Children.Add(button);
     return Card(content,Gap(16,14,16,13));
   }
-  void ImportOld() {
-    if(demo)throw new InvalidOperationException("演示环境不允许导入真实数据。请运行主程序。");
-    var d=new OpenFileDialog{Filter="SQLite 数据库 (*.db;*.sqlite;*.sqlite3)|*.db;*.sqlite;*.sqlite3|所有文件 (*.*)|*.*",CheckFileExists=true,Multiselect=false};
-    if(d.ShowDialog(this)!=true)return;
-    if(MessageBox.Show(this,"只读复制旧 SQLite 库到新版。旧库保持原样。继续？","迁移旧库",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-    CopyLegacy(d.FileName);
-    stockScope="全部";stockQuery="";ShowPage("stock");Say("迁移完成，旧库未改动");
-  }
-  internal void CopyLegacy(string source) {
-    if(string.Equals(Path.GetFullPath(source),Path.GetFullPath(database),StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("不能把新版数据库迁移到自己。");
-    if(store.ListParts(true).Count!=0||store.Query("SELECT id FROM oplog LIMIT 1").Count!=0||store.Query("SELECT id FROM alias LIMIT 1").Count!=0)
-      throw new InvalidOperationException("新版已经有记录，不会覆盖。请先备份，并保留两个版本的原始文件。");
-    string stage=Path.Combine(Path.GetDirectoryName(database),"migration-"+Guid.NewGuid().ToString("N")+".db");
-    string pre=Path.Combine(Path.GetDirectoryName(database),"empty-before-migration-"+Guid.NewGuid().ToString("N")+".db");
-    try{
-      InventoryStore.Migrate(source,stage);
-      RestoreFromCopy(stage,pre);
-    } finally {if(File.Exists(stage))File.Delete(stage);}
-  }
-  string RestoreFromCopy(string source,string rollback=null) {
+  string RestoreFromCopy(string source) {
     if(demo)throw new InvalidOperationException("演示模式不接收真实数据。");
     if(IsActiveFile(source))throw new IOException("不能选择正在使用的库存文件。");
-    if(rollback==null)rollback=Path.Combine(Path.GetDirectoryName(database),"恢复前-"+DateTime.Now.ToString("yyyyMMdd-HHmmss",CultureInfo.InvariantCulture)+"-"+Guid.NewGuid().ToString("N").Substring(0,8)+".db");
+    string rollback=Path.Combine(Path.GetDirectoryName(database),"恢复前-"+DateTime.Now.ToString("yyyyMMdd-HHmmss",CultureInfo.InvariantCulture)+"-"+Guid.NewGuid().ToString("N").Substring(0,8)+".db");
     InventoryStore.InspectBackup(source);
     store.Dispose();
     try{InventoryStore.RestoreBackup(source,database,rollback);}
@@ -224,8 +204,12 @@ namespace Inventory {
     var intake=ParseIntake("2.2k,4,A:18,0603\n100nF,9,A:8,0603\ninvalid",true);
     test(intake.Count==3&&intake.Count(r=>r.Part!=null)==1,"bulk preview, skip duplicate, report bad input");
     var backup=Path.Combine(directory,"synthetic-backup.db");store.Backup(backup);test(File.Exists(backup),"backup");
-    var target=Path.Combine(directory,"synthetic-migrated.db");InventoryStore.Migrate(backup,target);
-    using(var migrated=new InventoryStore(target))test(migrated.ListParts().Count==13,"storage migration");
+    var restored=Path.Combine(directory,"synthetic-restored.db");
+    var fallback=Path.Combine(directory,"synthetic-before-restore.db");
+    using(var empty=new InventoryStore(restored))test(empty.ListParts(true).Count==0,"restore fixture");
+    InventoryStore.RestoreBackup(backup,restored,fallback);
+    using(var recovered=new InventoryStore(restored))test(recovered.ListParts().Count==13,"backup restore");
+    using(var previous=new InventoryStore(fallback))test(previous.ListParts(true).Count==0,"restore retained prior database");
     ShowPage("data");Snapshot(Path.Combine(directory,"data.png"));
     Exception finderError=null;
     finderProbe=(dialog,query,grid,open)=>{try{
@@ -260,7 +244,7 @@ fault";
     finally{bulkProbe=null;}
     if(bulkError!=null)throw bulkError;
     test(store.ListParts().Count==seedBefore+1&&store.ListParts().Count(r=>r.Value=="8.2k")==1,"actual bulk confirmation adds only accepted row");
-    File.WriteAllText(Path.Combine(directory,"verification.txt"),"PASS: default graphite workbench, authentic category and issue history, interactive exact location drill-down, data bootstrap, stock search, global finder empty and open, 5 BOM states, visible candidate identity and review, purchase CSV serialization, default Enter is No for real issue/undo dialogs, exact-only transaction, actual bulk preview/cancel/commit, backup, migration, light/dark and modal WPF captures.");
+    File.WriteAllText(Path.Combine(directory,"verification.txt"),"PASS: default graphite workbench, authentic category and issue history, interactive exact location drill-down, data bootstrap, stock search, global finder empty and open, 5 BOM states, visible candidate identity and review, purchase CSV serialization, default Enter is No for real issue/undo dialogs, exact-only transaction, actual bulk preview/cancel/commit, backup/restore with rollback, light/dark and modal WPF captures.");
   }
  }
 }
