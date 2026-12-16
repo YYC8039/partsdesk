@@ -4,7 +4,9 @@
 
 A native offline Windows workbench for receiving and finding PCB components, checking BOMs, and keeping stock by bin. No account or browser is required.
 
-![Graphite workbench with synthetic demo inventory](docs/screenshots/workbench-graphite.png)
+![PartsDesk Beta running on Windows with synthetic demo inventory](docs/screenshots/workbench.png)
+
+[Compact window screenshot](docs/screenshots/workbench-narrow.png) · [Quick workflow GIF](docs/screenshots/quick-start.gif)
 
 ## Run
 

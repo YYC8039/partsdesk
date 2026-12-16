@@ -4,7 +4,9 @@
 
 面向 PCB 备料的 Windows 原生离线工作台。找到元件放在哪个盒格、登记这次收到或领走多少，再用 BOM 查看明确缺口和待核对项。
 
-![石墨工作台，合成演示数据](docs/screenshots/workbench-graphite.png)
+![拾件 Beta 在 Windows 实际运行，画面为合成演示数据](docs/screenshots/workbench.png)
+
+[窄窗口实拍](docs/screenshots/workbench-narrow.png) · [快速操作演示 GIF](docs/screenshots/quick-start.gif)
 
 ## 启动
 
