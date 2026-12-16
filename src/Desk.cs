@@ -118,6 +118,9 @@ namespace Inventory {
           if(failure!=null){
             backupRetryUtc=DateTime.UtcNow.AddMinutes(10);
             autoBackupMessage="自动备份未完成；程序运行时会重试。可尝试手动备份。";
+          }else if(result==AutomaticBackupState.PruneSkipped){
+            backupRetryUtc=DateTime.UtcNow.AddMinutes(10);
+            autoBackupMessage="当天自动备份已保存。有旧备份暂无法清理，程序运行时会重试。";
           }else if(result==AutomaticBackupState.Empty){
             autoBackupMessage="第一次录入库存后，程序运行时会自动备份。";
           }else{

@@ -40,26 +40,26 @@ internal static class AutomaticBackupTests {
    Need(AutoBackup.Run(db,day)==AutomaticBackupState.Empty,"Empty should not make a daily copy");
    id=store.Add(new Part{Name="仅合成库存",QtyMode="exact",QtyExact=7,Box="A",Slot="01"});
    Need(AutoBackup.Run(db,day)==AutomaticBackupState.Saved,"First nonempty snapshot must save");
-   string first=Directory.GetFiles(folder,"partsdesk-auto-*.db").Single();
+   string first=Directory.GetFiles(folder,"partsdesk-auto-????-??-??-*.db").Single();
    string original=Hash(first);
    store.Receive(id,store.ListParts(true).Single().Revision,5);
    Need(AutoBackup.Run(db,day)==AutomaticBackupState.UpToDate&&Hash(first)==original,"Same date rewrote snapshot");
    Need(AutoBackup.Run(db,day.AddDays(1))==AutomaticBackupState.Saved,"Next date must save new data");
-   string second=Directory.GetFiles(folder,"partsdesk-auto-2025-01-02.db").Single();
+   string second=Directory.GetFiles(folder,"partsdesk-auto-2025-01-02-*.db").Single();
    using(var disk=new InventoryStore(second))
     Need(disk.ListParts(true).Single().QtyExact==12&&disk.Query("SELECT * FROM oplog").Count==2,"Snapshot missed committed stock or ledger");
-   string manual=Path.Combine(folder,"manual-backup.db");store.Backup(manual);
+   string manual=Path.Combine(folder,"partsdesk-auto-2000-01-01.db");store.Backup(manual);
    for(int i=2;i<33;i++)Need(AutoBackup.Run(db,day.AddDays(i))==AutomaticBackupState.Saved,"Expected daily copy "+i);
-   var former=Directory.GetFiles(folder,"partsdesk-auto-*.db").OrderBy(x=>x,StringComparer.Ordinal).ToArray();
+   var former=Directory.GetFiles(folder,"partsdesk-auto-????-??-??-*.db").OrderBy(x=>x,StringComparer.Ordinal).ToArray();
    Need(former.Length==30&&File.Exists(manual)&&!File.Exists(first),"Retention must preserve manual and keep 30");
   }
-  var before=Directory.GetFiles(folder,"partsdesk-auto-*.db").OrderBy(x=>x,StringComparer.Ordinal).ToArray();
+  var before=Directory.GetFiles(folder,"partsdesk-auto-????-??-??-*.db").OrderBy(x=>x,StringComparer.Ordinal).ToArray();
   string savedDb=db+".test-held";
   File.Move(db,savedDb);
   try{
    bool failed=false;try{AutoBackup.Run(db,day.AddDays(33));}catch(InvalidOperationException){failed=true;}
    Need(failed,"Missing source should not succeed");
-   Need(Directory.GetFiles(folder,"partsdesk-auto-*.db").OrderBy(x=>x,StringComparer.Ordinal).SequenceEqual(before),
+   Need(Directory.GetFiles(folder,"partsdesk-auto-????-??-??-*.db").OrderBy(x=>x,StringComparer.Ordinal).SequenceEqual(before),
       "Snapshot failure changed prior copies");
   }finally{File.Move(savedDb,db);}
   bool rejected=false;try{AutoBackup.Run(Path.Combine(home,"demo.db"),day);}catch(ArgumentException){rejected=true;}

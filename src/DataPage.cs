@@ -68,6 +68,9 @@ namespace Inventory {
     var d=new SaveFileDialog{FileName="partsdesk-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".db",Filter="SQLite 完整副本 (*.db)|*.db",AddExtension=true,OverwritePrompt=true};
     if(d.ShowDialog(this)!=true)return;
     if(File.Exists(d.FileName)||IsActiveFile(d.FileName))throw new IOException("请选择一个新文件名，不覆盖已有数据库。");
+    string auto=AutoBackup.Folder(database).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar;
+    if(Path.GetFullPath(d.FileName).StartsWith(auto,StringComparison.OrdinalIgnoreCase))
+     throw new IOException("请把手动备份保存到自动备份目录以外。");
     store.Backup(d.FileName);Say("完整备份已保存");
   }
   static SaveFileDialog SheetSaveDialog(string title) {

@@ -5,7 +5,7 @@ using System.Linq;
 using System.Text;
 
 namespace Inventory {
- internal enum AutomaticBackupState { Empty, UpToDate, Saved }
+ internal enum AutomaticBackupState { Empty, UpToDate, Saved, PruneSkipped }
 
  // Only ordinary files in this profile's reserved directory are eligible for rotation.
  internal static class AutoBackup {
@@ -28,24 +28,30 @@ namespace Inventory {
    return true;
   }
 
-  static void Prepare(string folder) {
+  static string Prepare(string folder) {
    Startup.EnsureRegularDirectory(folder);
    var marker=Path.Combine(folder,Marker);
+   string signature=Marker+":";
    if(!RegularOrMissing(marker)){
     if(Directory.EnumerateFileSystemEntries(folder).Any())
-     throw new IOException("自动备份目录已有其他文件。请保留它们并另选位置处理。");
+     throw new IOException("自动备份目录已有其他文件，未自动清理。");
     using(var file=new FileStream(marker,FileMode.CreateNew,FileAccess.Write,FileShare.Read))
-    using(var writer=new StreamWriter(file,new UTF8Encoding(false)))writer.Write(Marker);
+    using(var writer=new StreamWriter(file,new UTF8Encoding(false)))writer.Write(signature+Guid.NewGuid().ToString("N"));
    }
-   var info=new FileInfo(marker);
-   if(info.Length!=Marker.Length || File.ReadAllText(marker,Encoding.UTF8)!=Marker)
+   if(new FileInfo(marker).Length!=signature.Length+32)
     throw new IOException("自动备份目录标记无效。未改动现有备份。");
+   string value=File.ReadAllText(marker,Encoding.UTF8);
+   Guid owner;
+   if(value.Length!=signature.Length+32||!value.StartsWith(signature,StringComparison.Ordinal)||
+      !Guid.TryParseExact(value.Substring(signature.Length),"N",out owner))
+    throw new IOException("自动备份目录标记无效。未改动现有备份。");
+   return "-"+owner.ToString("N")+".db";
   }
 
-  static DateTime? DateFromName(string file) {
+  static DateTime? DateFromName(string file,string tail) {
    string name=Path.GetFileName(file);
-   if(!name.StartsWith(Prefix,StringComparison.Ordinal)||!name.EndsWith(".db",StringComparison.Ordinal)||
-      name.Length!=Prefix.Length+10+3)return null;
+   if(!name.StartsWith(Prefix,StringComparison.Ordinal)||!name.EndsWith(tail,StringComparison.Ordinal)||
+      name.Length!=Prefix.Length+10+tail.Length)return null;
    DateTime day;
    return DateTime.TryParseExact(name.Substring(Prefix.Length,10),Stamp,CultureInfo.InvariantCulture,
     DateTimeStyles.None,out day)?day:(DateTime?)null;
@@ -55,15 +61,14 @@ namespace Inventory {
    if(!String.Equals(Path.GetFileName(database),"parts.db",StringComparison.OrdinalIgnoreCase))
     throw new ArgumentException("自动备份仅适用于正式 parts.db。");
    string folder=Folder(database), key=date.ToString(Stamp,CultureInfo.InvariantCulture);
-   Prepare(folder);
+   string tail=Prepare(folder);
    string lockFile=Path.Combine(folder,".partsdesk-auto-lock");
    RegularOrMissing(lockFile);
    using(var mutex=new FileStream(lockFile,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)) {
-    string final=Path.Combine(folder,Prefix+key+".db");
+    string final=Path.Combine(folder,Prefix+key+tail);
     if(RegularOrMissing(final)){
      InventoryStore.InspectBackup(final);
-     Prune(folder,final);
-     return AutomaticBackupState.UpToDate;
+     return Prune(folder,final,tail)?AutomaticBackupState.UpToDate:AutomaticBackupState.PruneSkipped;
     }
     string stage=Path.Combine(folder,".pending-auto-"+Guid.NewGuid().ToString("N")+".db");
     try {
@@ -74,21 +79,25 @@ namespace Inventory {
      try { if(File.Exists(stage))File.Delete(stage); }
      catch(IOException){} catch(UnauthorizedAccessException){}
     }
-    Prune(folder,final);
-    return AutomaticBackupState.Saved;
+    return Prune(folder,final,tail)?AutomaticBackupState.Saved:AutomaticBackupState.PruneSkipped;
    }
   }
 
-  static void Prune(string folder,string keepThis) {
+  static bool Prune(string folder,string keepThis,string tail) {
    var files=Directory.EnumerateFiles(folder,Prefix+"*.db")
-    .Where(file=>DateFromName(file)!=null).OrderByDescending(file=>Path.GetFileName(file),StringComparer.Ordinal).ToList();
-   // A clock set backwards must not prune the snapshot just saved.
+    .Where(file=>DateFromName(file,tail)!=null).OrderByDescending(file=>Path.GetFileName(file),StringComparer.Ordinal).ToList();
+   bool complete=true;
    foreach(var old in files.Skip(Keep)) {
-    if(String.Equals(old,keepThis,StringComparison.OrdinalIgnoreCase))continue;
-    if(!RegularOrMissing(old))continue;
-    InventoryStore.InspectBackup(old); // Do not treat malformed/unrelated files as managed copies.
-    File.Delete(old);
+    if(String.Equals(old,keepThis,StringComparison.OrdinalIgnoreCase)){complete=false;continue;}
+    try {
+     if(!RegularOrMissing(old))continue;
+     InventoryStore.InspectBackup(old);
+     File.Delete(old);
+    }catch(IOException){complete=false;}
+     catch(UnauthorizedAccessException){complete=false;}
+     catch(InvalidOperationException){complete=false;}
    }
+   return complete;
   }
  }
 
