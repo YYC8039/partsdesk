@@ -36,3 +36,7 @@
 ```
 
 [验收说明](docs/TESTING.md)说明实测范围和限制。[发布核对清单](docs/RELEASE-CHECKLIST.md)提醒不要提交库存、真实采购表、截图原件或凭据。正式许可证由维护者决定，公开可读不等于已授权开源。
+
+## Beta 进度与反馈
+
+这是 v0.1.0-beta 的候选源码。若已发布，Windows 下载入口见 [GitHub Releases](https://github.com/YYC8039/partsdesk/releases)。建议先用演示库试用；反馈请使用合成数据。参见[更新记录](CHANGELOG.md)和[路线图](docs/ROADMAP.md)。

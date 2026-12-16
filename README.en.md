@@ -34,3 +34,7 @@ See the [synthetic samples](samples/README.md). Saved projects and budgets, sche
 ```
 
 The [test notes](docs/TESTING.md) distinguish the Windows desktop checks from the synthetic in-memory benchmark. See the [release checklist](docs/RELEASE-CHECKLIST.md). The maintainer has not selected the repository license.
+
+## Beta status and feedback
+
+This is the v0.1.0-beta source candidate. If a Windows download is published, find it under [GitHub Releases](https://github.com/YYC8039/partsdesk/releases). Start with the demo; use synthetic data in reports. See the [changelog](CHANGELOG.md) and [roadmap](docs/ROADMAP.md).
