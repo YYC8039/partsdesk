@@ -1,0 +1,27 @@
+using System; using System.IO; using Inventory;
+class Tests {
+ static void Assert(bool b){if(!b)throw new Exception("Assertion failed");}
+ static void Fail(Action a){try{a();}catch(InvalidOperationException){return;}throw new Exception("Expected failure");}
+ static void Main(){var root=Path.Combine(Path.GetTempPath(),"inventory-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
+ var path=Path.Combine(root,"parts.db");var copy=Path.Combine(root,"backup.db");var dest=Path.Combine(root,"migrated.db");
+ using(var s=new InventoryStore(path)){
+ var a=s.Add(new Part{Name="\u96f6\u4ef6",QtyExact=25});
+ var b=s.Add(new Part{Name="B",QtyExact=30});
+ Assert(s.GetPart(a).Name=="\u96f6\u4ef6");
+ var x=new StockChange{PartId=a,Quantity=2,ExpectedBalance=25};
+ var y=new StockChange{PartId=b,Quantity=2,ExpectedBalance=29};
+ Fail(delegate{s.Deduct(new[]{x,y});});Assert(s.GetPart(a).QtyExact==25);
+ y.ExpectedBalance=30;
+ var batch=s.Deduct(new[]{x,y});
+ Assert(s.GetPart(a).QtyExact==23);s.Undo(batch);Assert(s.GetPart(a).QtyExact==25);Fail(delegate{s.Undo(batch);});
+ x.ExpectedRevision=s.GetPart(a).Revision;
+ batch=s.Deduct(new[]{x});var p=s.GetPart(a);p.QtyExact=100;s.Update(p);
+ Fail(delegate{s.Undo(batch);});Assert(s.GetPart(a).QtyExact==100);
+ s.Archive(b);Assert(s.ListParts().Count==1&&s.ListParts(true).Count==2);s.Restore(b);
+ s.Execute("INSERT INTO alias(part_id,field,pattern) VALUES(?,?,?)",a,"name","test");
+ s.Backup(copy);}
+ InventoryStore.Migrate(copy,dest);
+ using(var d=new InventoryStore(dest)){Assert(d.ListParts().Count==2);Assert(d.Query("SELECT * FROM alias").Count==1);Assert(d.Query("SELECT * FROM oplog").Count==3);}
+ try{InventoryStore.Migrate(copy,dest);throw new Exception("Migration replaced destination");}catch(IOException){}
+ Console.WriteLine("Inventory data tests passed: UTF8, CRUD/archive, batch atomicity, undo safety, backup/migration, alias/history preservation, no overwrite.");}
+}
