@@ -3,10 +3,14 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Runtime.InteropServices;
 using System.Threading;
 using Inventory;
 
 internal static class AutomaticBackupTests {
+ [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+ [return:MarshalAs(UnmanagedType.Bool)]
+ static extern bool CreateHardLink(string link,string existing,IntPtr ignored);
  static void Need(bool ok,string error){if(!ok)throw new Exception(error);}
  static string Hash(string path){using(var sha=SHA256.Create())using(var stream=File.OpenRead(path))return Convert.ToBase64String(sha.ComputeHash(stream));}
  static void Main(string[] args){
@@ -23,6 +27,8 @@ internal static class AutomaticBackupTests {
   File.WriteAllText(Path.Combine(appDir,"PartsDesk.portable"),"PartsDesk.Portable.1\n");
   Need(Startup.DefaultHome(appDir)==Path.Combine(appDir,"Data"),"Portable startup must choose local Data");
   var home=Path.Combine(root,"正式合成库");
+  Directory.CreateDirectory(home);
+  File.WriteAllText(Path.Combine(home,".partsdesk-workbench-profile.pending-"+Guid.NewGuid().ToString("N")),"partial");
   var start=Startup.Open(new[]{"--data-dir",home});
   using(var lease=start.AcquireFileLock()){
    Need(lease!=null,"Initial lock not held");
@@ -53,6 +59,13 @@ internal static class AutomaticBackupTests {
    var former=Directory.GetFiles(folder,"partsdesk-auto-????-??-??-*.db").OrderBy(x=>x,StringComparer.Ordinal).ToArray();
    Need(former.Length==30&&File.Exists(manual)&&!File.Exists(first),"Retention must preserve manual and keep 30");
   }
+  string alias=Path.Combine(home,"aliased-synthetic.db");
+  Need(CreateHardLink(alias,db,IntPtr.Zero),"Cannot create an isolated hard link fixture");
+  bool refusedAlias=false;
+  try{InventoryStore.ConfirmSingleDatabaseLink(db);}catch(IOException){refusedAlias=true;}
+  finally{File.Delete(alias);}
+  Need(refusedAlias,"Could not reject a hard-linked database");
+  InventoryStore.ConfirmSingleDatabaseLink(db);
   var before=Directory.GetFiles(folder,"partsdesk-auto-????-??-??-*.db").OrderBy(x=>x,StringComparer.Ordinal).ToArray();
   string savedDb=db+".test-held";
   File.Move(db,savedDb);

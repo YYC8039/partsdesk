@@ -69,15 +69,39 @@ namespace Inventory {
    if(File.Exists(f)&&(File.GetAttributes(f)&FileAttributes.ReparsePoint)!=0)
     throw new IOException("拒绝打开数据库或配置标记的链接。");
   }
+  internal static bool IsMarkerStaging(string test,string marker) {
+   string prefix=Path.GetFileName(marker)+".pending-";
+   string leaf=Path.GetFileName(test);
+   Guid token;
+   return leaf.StartsWith(prefix,StringComparison.Ordinal)&&
+    Guid.TryParseExact(leaf.Substring(prefix.Length),"N",out token);
+  }
+  internal static void WriteMarker(string path,string value) {
+   string pending=path+".pending-"+Guid.NewGuid().ToString("N");
+   bool made=false;
+   try {
+    using(var file=new FileStream(pending,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
+     made=true;
+     byte[] bytes=new UTF8Encoding(false).GetBytes(value);
+     file.Write(bytes,0,bytes.Length);file.Flush(true);
+    }
+    try{File.Move(pending,path);}
+    catch(IOException){if(!File.Exists(path))throw;}
+    RejectSpecialFile(path);
+   }finally {
+    try{if(made&&File.Exists(pending))File.Delete(pending);}
+    catch(IOException){}catch(UnauthorizedAccessException){}
+   }
+  }
   static void PrepareHome(string home) {
    EnsureRegularDirectory(home);
    string mark=Path.Combine(home,ProfileFile);
    RejectSpecialFile(mark);
    if(!File.Exists(mark)){
-    if(Directory.EnumerateFileSystemEntries(home).Any())
-     throw new IOException("目录已含文件但不是拾件工作台档案。请选择新的空目录或已有的拾件工作台数据目录。");
-    using(var file=new FileStream(mark,FileMode.CreateNew,FileAccess.Write,FileShare.Read))
-    using(var writer=new StreamWriter(file,new UTF8Encoding(false)))writer.Write(Signature);
+    if(Directory.EnumerateFileSystemEntries(home).Any(p=>!IsMarkerStaging(p,mark)&&
+       !String.Equals(p,mark,StringComparison.OrdinalIgnoreCase)))
+     throw new IOException("目录已含文件但不是拾件工作台的数据目录。请选择新的空目录或现有的拾件工作台数据目录。");
+    WriteMarker(mark,Signature);
    }
    if(File.ReadAllText(mark,Encoding.UTF8)!=Signature)
     throw new IOException("数据目录标记不兼容。本次未打开任何数据库。");

@@ -33,10 +33,10 @@ namespace Inventory {
    var marker=Path.Combine(folder,Marker);
    string signature=Marker+":";
    if(!RegularOrMissing(marker)){
-    if(Directory.EnumerateFileSystemEntries(folder).Any())
+    if(Directory.EnumerateFileSystemEntries(folder).Any(p=>!Startup.IsMarkerStaging(p,marker)&&
+       !String.Equals(p,marker,StringComparison.OrdinalIgnoreCase)))
      throw new IOException("自动备份目录已有其他文件，未自动清理。");
-    using(var file=new FileStream(marker,FileMode.CreateNew,FileAccess.Write,FileShare.Read))
-    using(var writer=new StreamWriter(file,new UTF8Encoding(false)))writer.Write(signature+Guid.NewGuid().ToString("N"));
+    Startup.WriteMarker(marker,signature+Guid.NewGuid().ToString("N"));
    }
    if(new FileInfo(marker).Length!=signature.Length+32)
     throw new IOException("自动备份目录标记无效。未改动现有备份。");
@@ -102,6 +102,14 @@ namespace Inventory {
  }
 
  public sealed partial class InventoryStore {
+  internal static void ConfirmSingleDatabaseLink(string path) {
+   if(!File.Exists(path))return;
+   using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
+    RecoveryFileInfo info;
+    if(!GetFileInformationByHandle(f.SafeFileHandle,out info)||info.Links!=1)
+     throw new IOException("库存文件可能通过不同路径重复打开。请使用原始的独立文件，不用硬链接。");
+   }
+  }
   internal static bool CopyAutomaticSnapshot(string database,string path) {
    using(var src=new InventoryStore(database,1)) {
     src.Execute("PRAGMA query_only=ON");

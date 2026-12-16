@@ -34,6 +34,7 @@ namespace Inventory {
             MessageBox.Show("库存窗口已打开，请从任务栏切回。","拾件");return 3;
           }
         }
+        InventoryStore.ConfirmSingleDatabaseLink(option.Database);
         var app=new Application {ShutdownMode=ShutdownMode.OnMainWindowClose};
         Desk.SetTheme(true);
         var window=new Desk(option.Database,option.Demo);
