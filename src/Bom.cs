@@ -25,7 +25,7 @@ namespace Inventory.Bom {
  }
  public sealed class Allocation { public int StockId {get;set;} public string Location {get;set;} public int Quantity {get;set;} }
  public sealed class PlanLine {
-  public BomLine Bom {get;set;} public int Required {get;set;} public int Available {get;set;}
+  public BomLine Bom {get;set;} public int Required {get;set;} public long Available {get;set;}
   public int? Shortage {get;set;} public string Status {get;set;} 
   public List<StockItem> Candidates {get;set;} public List<Allocation> Allocations {get;set;}
   public IEnumerable<string> Locations {get {return Candidates.Select(x=>x.Location).Where(x=>!String.IsNullOrWhiteSpace(x)).Distinct();}}
@@ -94,19 +94,22 @@ namespace Inventory.Bom {
     if(mount.Length>0&&!b.DoNotPlace&&!new[]{"1","true","yes","y","是","贴装","装配"}.Contains(mount))throw Bad(row.Number,"无法识别贴装标记");
     if(b.Lcsc.Length>0&&!Regex.IsMatch(b.Lcsc,@"^C[0-9]+$",RegexOptions.IgnoreCase))throw Bad(row.Number,"立创料号格式应为 C 加数字");
     if(!b.DoNotPlace&&b.Name.Length==0&&b.Value.Length==0&&b.Lcsc.Length==0&&b.Mpn.Length==0)throw Bad(row.Number,"缺少物料标识");
+    var refs=ReferenceTokens(b.Reference);
+    if(!b.DoNotPlace && refs.Any(reference=>!ValidReference(reference)))
+     throw Bad(row.Number,"位号无法识别；请逐个列出位号，不要使用范围或占位符");
     if(cols[7]<0){
-     var refs=Regex.Split(b.Reference,@"[\s,;，；、]+").Where(x=>x.Length>0).ToArray();
-     if(!b.DoNotPlace&&(refs.Length==0||refs.Any(x=>!Regex.IsMatch(x,@"^[A-Za-z][A-Za-z0-9_]*[0-9]+$"))||refs.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=refs.Length))throw Bad(row.Number,"位号无效或有重复，无法推导数量");
+     if(!b.DoNotPlace&&refs.Length==0)throw Bad(row.Number,"缺少有效位号，无法推算数量");
      b.Quantity=refs.Length;
-    }else {
+    }else{
      decimal quantity;
      if(b.DoNotPlace&&v[7].Length==0)b.Quantity=0;
-     else if(!Decimal.TryParse(v[7],NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out quantity)||quantity!=(int)Math.Min(quantity,Int32.MaxValue)||quantity<(b.DoNotPlace?0:1))throw Bad(row.Number,"数量必须是范围内的整数；装配件须大于零");
+     else if(!Decimal.TryParse(v[7].Normalize(NormalizationForm.FormKC),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out quantity)
+       ||quantity<(b.DoNotPlace?0:1)||quantity>Int32.MaxValue||Decimal.Truncate(quantity)!=quantity)
+      throw Bad(row.Number,"数量应为有效的整数");
      else b.Quantity=(int)quantity;
     }
     if(!b.DoNotPlace){
-     // Recognized single designators must never be counted twice across rows.
-     foreach(var reference in Regex.Split(b.Reference,@"[\s,;，；、]+").Where(x=>Regex.IsMatch(x,@"^[A-Za-z][A-Za-z0-9_]*[0-9]+$")))
+     foreach(var reference in refs)
       if(!placedRefs.Add(reference))throw Bad(row.Number,"位号重复："+reference);
     }
     ans.Add(b);
@@ -114,6 +117,10 @@ namespace Inventory.Bom {
    if(ans.Count==0)throw new FormatException("找到表头，但没有物料行。");
    return ans;
   }
+  static string[] ReferenceTokens(string references){
+   return Regex.Split((references??"").Normalize(NormalizationForm.FormKC),@"[\s,;、]+").Where(x=>x.Length>0).ToArray();
+  }
+  static bool ValidReference(string reference){return Regex.IsMatch(reference,@"^[A-Za-z][A-Za-z0-9_]*[0-9]+$");}
   static FormatException Bad(int row,string message){return new FormatException("第 "+row+" 行："+message+"。");}
   public static List<BomLine> ParseText(string text) {
    if(String.IsNullOrWhiteSpace(text))throw new FormatException("没有内容。");
@@ -133,7 +140,7 @@ namespace Inventory.Bom {
    throw last??new FormatException("未识别 CSV/TSV 的 BOM 表头。");
   }
   static List<Row> Delimited(string text,char sep){
-   var ans=new List<Row>();var fields=new List<string>();var b=new StringBuilder(); bool quoted=false,closed=false;int row=1,start=1;
+   var ans=new List<Row>();var fields=new List<string>();int cellCount=0;var b=new StringBuilder(); bool quoted=false,closed=false;int row=1,start=1;
    for(int i=0;i<text.Length;i++){
     char ch=text[i];
     if(quoted){
@@ -141,17 +148,26 @@ namespace Inventory.Bom {
      else {if(ch=='\n'||(ch=='\r'&&(i+1==text.Length||text[i+1]!='\n')))row++; b.Append(ch);}
      continue;
     }
-    if(ch==sep){fields.Add(b.ToString());b.Clear();closed=false;continue;}
+    if(ch==sep){AddTextCell(fields,b,ref cellCount,start);b.Clear();closed=false;continue;}
     if(ch=='\r'||ch=='\n'){
      if(ch=='\r'&&i+1<text.Length&&text[i+1]=='\n')i++;
-     fields.Add(b.ToString());ans.Add(new Row{Number=start,Cells=fields.ToArray()});fields.Clear();b.Clear();closed=false;start=++row;continue;
+     AddTextCell(fields,b,ref cellCount,start);AddTextRow(ans,fields,start);fields.Clear();b.Clear();closed=false;start=++row;continue;
     }
     if(closed){if(ch==' '||ch=='\t')continue;throw Bad(row,"引号后应为分隔符");}
     if(ch=='"'){if(b.Length!=0)throw Bad(row,"未转义引号");quoted=true;}else b.Append(ch);
    }
    if(quoted)throw Bad(start,"引号未闭合");
-   if(fields.Count>0||b.Length>0||closed){fields.Add(b.ToString());ans.Add(new Row{Number=start,Cells=fields.ToArray()});}
+   if(fields.Count>0||b.Length>0||closed){AddTextCell(fields,b,ref cellCount,start);AddTextRow(ans,fields,start);}
    return ans;
+  }
+  static void AddTextCell(List<string> fields,StringBuilder value,ref int total,int row){
+   if(fields.Count>=Inventory.TabularFiles.MaxImportColumns||++total>Inventory.TabularFiles.MaxImportCells)
+    throw Bad(row,"分隔文本列数或总单元格数超出限制");
+   fields.Add(value.ToString());
+  }
+  static void AddTextRow(List<Row> rows,List<string> fields,int row){
+   if(rows.Count>=Inventory.TabularFiles.MaxImportRows)throw Bad(row,"分隔文本行数超出限制");
+   rows.Add(new Row{Number=row,Cells=fields.ToArray()});
   }
   static XDocument ReadXml(ZipArchiveEntry e) {
    if(e==null||e.Length>Limit)throw new FormatException("工作簿结构无效或工作表过大。");
@@ -167,7 +183,10 @@ namespace Inventory.Bom {
    throw new FormatException("找不到含 BOM 表头的可见工作表。");
   }
   static IEnumerable<KeyValuePair<string,List<Row>>> ReadSheets(Stream stream) {
+   Inventory.TabularFiles.ValidateImportStream(stream);
    using(var archive=new ZipArchive(stream,ZipArchiveMode.Read,true)){
+    Inventory.TabularFiles.ValidateWorkbookArchive(archive);
+    int totalRows=0,totalCells=0;
     var book=ReadXml(archive.GetEntry("xl/workbook.xml"));
     var rel=ReadXml(archive.GetEntry("xl/_rels/workbook.xml.rels"));
     string[] strings=new string[0]; var entry=archive.GetEntry("xl/sharedStrings.xml");
@@ -179,18 +198,26 @@ namespace Inventory.Bom {
      string location=target.StartsWith("/")?target.Substring(1):"xl/"+target;
      var rows=new List<Row>();
      foreach(var r in Nodes(ReadXml(archive.GetEntry(location)),"row")) {
+      if(++totalRows>Inventory.TabularFiles.MaxImportRows)throw new FormatException("工作簿行数超出限制。");
       int nr;if(!Int32.TryParse(XAttr(r,"r"),out nr)||nr<=0)nr=rows.Count+1;
-      var a=new List<string>();int next=0;
+      var a=new List<string>();var seenColumns=new HashSet<int>();int next=0;
       foreach(var c in r.Elements().Where(x=>x.Name.LocalName=="c")) {
        string id=XAttr(c,"r")??""; int col=0,n=0;
-       foreach(char p in id){if(p<'A'||p>'Z')break;col=checked(col*26+(p-'A'+1));n++;if(col>1024)throw Bad(nr,"列数超出限制");}
-       if(n==0)col=next+1; next=col;
-       while(a.Count<col)a.Add("");
+       foreach(char p in id){if(p<'A'||p>'Z')break;col=checked(col*26+(p-'A'+1));n++;if(col>Inventory.TabularFiles.MaxImportColumns)throw Bad(nr,"列数超出限制");}
+       if(n==0)col=next+1;
+       if(col>Inventory.TabularFiles.MaxImportColumns||!seenColumns.Add(col))throw Bad(nr,"工作表列数超出限制或坐标重复");
+       next=col;
+       if(col>a.Count){
+        totalCells+=col-a.Count;
+        if(totalCells>Inventory.TabularFiles.MaxImportCells)throw Bad(nr,"工作簿单元格数量超出限制");
+        while(a.Count<col)a.Add("");
+       }
+       if(Nodes(c,"f").Any())throw Bad(nr,"不接受公式单元格，请先在表格软件中粘贴为值");
        string type=XAttr(c,"t")??"";
        string val=Nodes(c,"v").Select(x=>x.Value).FirstOrDefault()??"";
        if(type=="s"){int si;if(!Int32.TryParse(val,out si)||si<0||si>=strings.Length)throw Bad(nr,"共享字符串索引无效");val=strings[si];}
        if(type=="inlineStr")val=String.Concat(Nodes(c,"t").Select(t=>t.Value));
-       if(type=="e"||(Nodes(c,"f").Any()&&String.IsNullOrWhiteSpace(val)))val="#单元格错误或无缓存结果";
+       if(type=="e")val="#单元格错误或无缓存结果";
        a[col-1]=val;
       }
       rows.Add(new Row { Number=nr,Cells=a.ToArray() });
