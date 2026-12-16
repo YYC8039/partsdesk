@@ -161,7 +161,7 @@ namespace Inventory {
    side.Child=nav;
   }
   void ShowHelp() {
-   MessageBox.Show(this,"Ctrl+0  工作台\nCtrl+1  库存　Ctrl+2  BOM　Ctrl+3  数据管理\nCtrl+4  存储位置　Ctrl+5  领料流水\nCtrl+K  全局找料　Ctrl+F  当前库存搜索\nCtrl+N  新增器件　Enter  打开选中记录\n\n正式库和演示库独立，库存流水保留在本机。可在「数据管理」备份或恢复拾件快照。","拾件 · 快捷键",MessageBoxButton.OK,MessageBoxImage.Information);
+   MessageBox.Show(this,"Ctrl+0  工作台\nCtrl+1  库存　Ctrl+2  BOM　Ctrl+3  数据管理\nCtrl+4  存储位置　Ctrl+5  领料流水\nCtrl+K  全局找料　Ctrl+F  当前库存搜索\nCtrl+N  新增器件　Enter  打开选中记录\n\n正式库和演示库独立，库存流水保留在本机。可在「数据管理」备份或恢复拾件快照。"+LicenseInfo.AboutText,"拾件 · 快捷键与关于",MessageBoxButton.OK,MessageBoxImage.Information);
   }
  }
 }

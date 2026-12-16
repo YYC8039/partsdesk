@@ -1,6 +1,7 @@
 param(
     [string]$OutputFolder,
-    [string]$ExpectedExeSha256
+    [string]$ExpectedExeSha256,
+    [string]$SourceCommit
 )
 $ErrorActionPreference = 'Stop'
 $version = '0.1.0-beta'
@@ -31,7 +32,17 @@ if (Test-Path -LiteralPath $OutputFolder) {
 $name = "PartsDesk-$version-windows-x64.zip"
 $pending = Join-Path $OutputFolder '.PartsDesk-package-building'
 $archive = Join-Path $OutputFolder $name
-$whitelist = @('samples/bom-demo.csv','samples/stock-import-demo.csv','samples/stock-paste-demo.csv')
+$whitelist = @('LICENSE','COPYRIGHT','THIRD-PARTY-NOTICES.md','samples/bom-demo.csv','samples/stock-import-demo.csv','samples/stock-paste-demo.csv')
+if ((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'LICENSE') -Algorithm SHA256).Hash -ne '3972DC9744F6499F0F9B2DBF76696F2AE7AD8AF9B23DDE66D6AF86C9DFB36986') {
+    throw 'The official unmodified GPLv3 license text is required for packaging.'
+}
+if (Test-Path -LiteralPath (Join-Path $PSScriptRoot '.git')) {
+    $commitFromGit = git -C $PSScriptRoot rev-parse HEAD
+    if ($LASTEXITCODE -ne 0 -or (git -C $PSScriptRoot status --porcelain)) { throw 'Package only a clean source checkout.' }
+    if ($SourceCommit -and $SourceCommit -ne $commitFromGit) { throw 'SourceCommit does not match the checkout.' }
+    $SourceCommit = $commitFromGit
+}
+if ($SourceCommit -notmatch '^[0-9a-f]{40}$') { throw 'An exact source commit is required for this portable package.' }
 try {
     $stream = [IO.File]::Open($pending,[IO.FileMode]::CreateNew)
     try {
@@ -42,6 +53,12 @@ try {
                 $file = Join-Path $PSScriptRoot $sample
                 $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z,$file,$sample,[IO.Compression.CompressionLevel]::Optimal)
             }
+            $sourceNotice = $z.CreateEntry('SOURCE.txt').Open()
+            try {
+                $text = "PartsDesk - GPL-3.0-only. Read LICENSE, COPYRIGHT and THIRD-PARTY-NOTICES.md.`r`nCorresponding source: https://github.com/YYC8039/partsdesk/archive/$SourceCommit.zip`r`nCommit: $SourceCommit`r`nFor a local release candidate this URL may not yet exist. Do not distribute the binary until the exact corresponding source is publicly available alongside it and asset rights are cleared.`r`n"
+                $bytes = [Text.Encoding]::ASCII.GetBytes($text)
+                $sourceNotice.Write($bytes,0,$bytes.Length)
+            } finally { $sourceNotice.Dispose() }
             $marker = $z.CreateEntry('PartsDesk.portable').Open()
             try {
                 $bytes = [Text.Encoding]::ASCII.GetBytes("PartsDesk.Portable.1" + [Environment]::NewLine)

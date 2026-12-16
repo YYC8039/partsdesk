@@ -1,6 +1,6 @@
 # 拾件 · PartsDesk
 
-[English](README.en.md)
+[English](README.en.md) · [![GPL-3.0-only](docs/gpl-3.0-only.svg)](LICENSE)
 
 面向 PCB 备料的 Windows 原生离线工作台。找到元件放在哪个盒格、登记这次收到或领走多少，再用 BOM 查看明确缺口和待核对项。
 
@@ -47,8 +47,12 @@ Beta 目标为 Windows 11 x64，使用系统 .NET Framework 组件，不是自�
 .\test.ps1 -CoreOnly -Benchmark   # 可选：10,000 条合成库存、500 行 BOM 引擎
 ```
 
-[验收说明](docs/TESTING.md)说明实测范围和限制。[发布核对清单](docs/RELEASE-CHECKLIST.md)提醒不要提交库存、真实采购表、截图原件或凭据。正式许可证由维护者决定，公开可读不等于已授权开源。
+[验收说明](docs/TESTING.md)说明实测范围和限制。[发布核对清单](docs/RELEASE-CHECKLIST.md)提醒不要提交库存、真实采购表、截图原件或凭据。
 
 ## Beta 进度与反馈
 
 这是 v0.1.0-beta 的候选源码。若已发布，Windows 下载入口见 [GitHub Releases](https://github.com/YYC8039/partsdesk/releases)。建议先用演示库试用；反馈请使用合成数据。参见[更新记录](CHANGELOG.md)和[路线图](docs/ROADMAP.md)。
+
+## 许可证
+
+拾件项目源码以及项目有权授权的原始素材采用 [GNU GPL 第 3 版、仅限第 3 版](LICENSE)（SPDX：`GPL-3.0-only`），不包含“或任何以后版本”。参见[版权声明](COPYRIGHT)和[第三方依赖及素材说明](THIRD-PARTY-NOTICES.md)。项目许可不授予第三方 Windows 组件、字体或来源未核实素材的再分发权。公开分发二进制时须同时提供对应版本源码的获取方式。

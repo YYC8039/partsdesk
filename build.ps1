@@ -14,4 +14,7 @@ if (-not (Test-Path -LiteralPath "$base\src\PartsDesk.ico" -PathType Leaf)) { th
 $icon = @("/win32icon:$base\src\PartsDesk.ico")
 & $compiler /nologo /codepage:65001 /warn:4 /langversion:5 /optimize+ /platform:x64 /target:winexe "/out:$base\out\PartsDesk.exe" "/resource:$base\src\Theme.xaml,PartsDesk.Theme" @icon @refs @source
 if ($LASTEXITCODE -ne 0) { throw "C# build failed ($LASTEXITCODE)." }
+foreach ($notice in @('LICENSE','COPYRIGHT','THIRD-PARTY-NOTICES.md')) {
+    Copy-Item -LiteralPath (Join-Path $base $notice) -Destination (Join-Path "$base\out" $notice)
+}
 Write-Output "Built: $base\out\PartsDesk.exe"

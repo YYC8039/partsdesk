@@ -1,6 +1,6 @@
 # PartsDesk
 
-[简体中文](README.md)
+[简体中文](README.md) · [![GPL-3.0-only](docs/gpl-3.0-only.svg)](LICENSE)
 
 A native offline Windows workbench for receiving and finding PCB components, checking BOMs, and keeping stock by bin. No account or browser is required.
 
@@ -45,8 +45,12 @@ See the [synthetic samples](samples/README.md). Saved projects, budgets and a si
 .\test.ps1 -CoreOnly -Benchmark
 ```
 
-The [test notes](docs/TESTING.md) distinguish the Windows desktop checks from the synthetic in-memory benchmark. See the [release checklist](docs/RELEASE-CHECKLIST.md). The maintainer has not selected the repository license.
+The [test notes](docs/TESTING.md) distinguish the Windows desktop checks from the synthetic in-memory benchmark. See the [release checklist](docs/RELEASE-CHECKLIST.md).
 
 ## Beta status and feedback
 
 This is the v0.1.0-beta source candidate. If a Windows download is published, find it under [GitHub Releases](https://github.com/YYC8039/partsdesk/releases). Start with the demo; use synthetic data in reports. See the [changelog](CHANGELOG.md) and [roadmap](docs/ROADMAP.md).
+
+## License
+
+PartsDesk source and original project materials that the project is entitled to license are under the [GNU General Public License version 3 only](LICENSE) (SPDX: `GPL-3.0-only`), without an “or later” option. See [copyright](COPYRIGHT) and [dependency and asset notices](THIRD-PARTY-NOTICES.md). This license does not grant rights to redistribute Windows components, system fonts or material whose origin is unverified. Public binary downloads must be accompanied by access to the corresponding source for that exact build.

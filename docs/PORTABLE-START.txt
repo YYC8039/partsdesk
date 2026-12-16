@@ -12,6 +12,8 @@
    或在应用下一天运行时进入下一份自动备份。程序关闭时不运行后台服务。
 6. 程序未签名；仅从项目的 GitHub Release 下载，并与 SHA256SUMS.txt 比对。
    Windows 可能提示发布者未知。程序离线运行，数据和备份留在本地。
+   软件采用 GPL-3.0-only；请见 LICENSE、COPYRIGHT 与第三方说明。
+   SOURCE.txt 指向该包对应的源码提交。该源码尚未公开时，请不要分发候选包。
 
 Extract the entire ZIP into a writable folder, then open PartsDesk.exe.
 Keep PartsDesk.portable. No installer or build tools are needed. This
