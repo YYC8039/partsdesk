@@ -7,7 +7,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 namespace Inventory {
 public sealed class Part {
- public long Id,Revision;
+ public long Id,Revision,CatalogId;
  public string Name,Category,Package,Value,ValueNorm,Spec,QtyMode="exact",QtyNote,Box,Slot,LastConfirmedAt,Note,CreatedAt,UpdatedAt;
  public long? VoltageMax,QtyExact,QtyApprox;
  public bool Archived;
@@ -93,4 +93,3 @@ public sealed partial class InventoryStore:IDisposable {
  public static void Migrate(string source,string destination){if(File.Exists(destination))throw new IOException("Destination already exists; use a new path.");using(var src=new InventoryStore(source,1)){src.Execute("PRAGMA query_only=ON");src.Execute("PRAGMA trusted_schema=OFF");CopyNew(src,destination,true);}}
 }
 }
-

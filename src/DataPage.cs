@@ -16,14 +16,21 @@ namespace Inventory {
     var work=Work("03  /  DATA & BACKUP","数据与备份","库存保存在这台电脑。旧库只读复制，备份和导出均由你选择保存位置。");
     var body=new StackPanel();
     var g=new Grid();g.ColumnDefinitions.Add(new ColumnDefinition());g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(13)});g.ColumnDefinitions.Add(new ColumnDefinition());
-    var a=DataCard("01  /  MIGRATE","复制旧库","选择旧版 data 目录里的 parts.db。保留器件、位置、别名和操作历史，不覆盖一个已有记录的新版数据库。","选择旧库…",ImportOld,true);
-    var b=DataCard("02  /  SNAPSHOT","创建备份","保存 SQLite 完整副本。用于换电脑或回到备份时间点。","保存备份…",Backup,false);
-    var c=DataCard("03  /  EXPORT","导出库存 CSV","用于 Excel 浏览和筛选。CSV 不含完整历史，不能代替数据库备份。","导出 CSV…",Export,false);
-    var e=DataCard("04  /  STORAGE","本地数据库","新版与旧版独立保存。公开上传源码前，不要把任何数据库、截图原件或备份一起上传。","复制数据路径",delegate{PathCopy(database);},false);
-    g.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});g.RowDefinitions.Add(new RowDefinition{Height=new GridLength(13)});g.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-    g.Children.Add(a);Grid.SetColumn(b,2);g.Children.Add(b);Grid.SetRow(c,2);g.Children.Add(c);Grid.SetColumn(e,2);Grid.SetRow(e,2);g.Children.Add(e);
+    var entries=new[]{
+      DataCard("01  /  MIGRATE","复制旧库","旧库只读复制到一个空的工作台库存。保留记录、别名与兼容历史。","选择旧库…",ImportOld,true),
+      DataCard("02  /  SNAPSHOT","创建备份","保存当前 SQLite 一致快照。它包含数量口径与流水，适合恢复。","保存备份…",Backup,false),
+      DataCard("03  /  RESTORE","从备份恢复","先校验本机备份，再替换当前库存。恢复前的完整库存会另存为回退文件。","选择备份…",RestoreProfile,false),
+      DataCard("04  /  EXPORT","导出库存表","导出 CSV 或 Excel 供查看和筛选。表格不等于数据库备份。","导出表格…",Export,false),
+      DataCard("05  /  TEMPLATE","批量入库模板","新建或补货都只能按预览确认写入。补货须填写现有库存记录 ID。","保存模板…",SaveIntakeTemplate,false),
+      DataCard("06  /  ON DEVICE","本地数据库",demo?"当前仅使用演示库。正式启动不会自动迁入任何已有库存。":"当前库存保存在这台电脑。原程序和原库不会自动打开或迁移。","复制数据路径",delegate{PathCopy(database);},false)
+    };
+    for(int i=0;i<3;i++) {
+      if(i!=0)g.RowDefinitions.Add(new RowDefinition{Height=new GridLength(12)});
+      g.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+      for(int j=0;j<2;j++){Grid.SetRow(entries[i*2+j],2*i);Grid.SetColumn(entries[i*2+j],2*j);g.Children.Add(entries[i*2+j]);}
+    }
     body.Children.Add(g);
-    var reminder=Txt("说明：旧版扣减历史会保留；「撤销最近领料」只处理在拾件中产生且仍可撤销的批次。",12,muted);reminder.Margin=Gap(0,14,0,0);body.Children.Add(reminder);
+    var reminder=Txt("打开恢复文件前，程序会核验 SQLite，保留替换前的回退副本。不会自动读取旧版库存。",12,muted);reminder.Margin=Gap(0,12,0,0);body.Children.Add(reminder);
     work.Children.Add(new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
   }
   Border DataCard(string index,string name,string desc,string action,Action run,bool primary) {
@@ -37,7 +44,7 @@ namespace Inventory {
     if(demo)throw new InvalidOperationException("演示环境不允许导入真实数据。请运行主程序。");
     var d=new OpenFileDialog{Filter="SQLite 数据库 (*.db;*.sqlite;*.sqlite3)|*.db;*.sqlite;*.sqlite3|所有文件 (*.*)|*.*",CheckFileExists=true,Multiselect=false};
     if(d.ShowDialog(this)!=true)return;
-    if(MessageBox.Show(this,"只读复制旧 SQLite 库到新版。旧库保持原样。继续？","迁移旧库",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+    if(MessageBox.Show(this,"只读复制旧 SQLite 库到新版。旧库保持原样。继续？","迁移旧库",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
     CopyLegacy(d.FileName);
     stockScope="全部";stockQuery="";ShowPage("stock");Say("迁移完成，旧库未改动");
   }
@@ -49,10 +56,29 @@ namespace Inventory {
     string pre=Path.Combine(Path.GetDirectoryName(database),"empty-before-migration-"+Guid.NewGuid().ToString("N")+".db");
     try{
       InventoryStore.Migrate(source,stage);
-      store.Dispose();
-      try{File.Replace(stage,database,pre); }
-      finally{store=new InventoryStore(database);}
+      RestoreFromCopy(stage,pre);
     } finally {if(File.Exists(stage))File.Delete(stage);}
+  }
+  string RestoreFromCopy(string source,string rollback=null) {
+    if(demo)throw new InvalidOperationException("演示模式不接收真实数据。");
+    if(IsActiveFile(source))throw new IOException("不能选择正在使用的库存文件。");
+    if(rollback==null)rollback=Path.Combine(Path.GetDirectoryName(database),"恢复前-"+DateTime.Now.ToString("yyyyMMdd-HHmmss",CultureInfo.InvariantCulture)+"-"+Guid.NewGuid().ToString("N").Substring(0,8)+".db");
+    InventoryStore.InspectBackup(source);
+    store.Dispose();
+    try{InventoryStore.RestoreBackup(source,database,rollback);}
+    finally{store=new InventoryStore(database);}
+    InvalidateForStockChange();lastBatch=null;stockSelection=0;stockQuery="";stockScope="全部";ClearLocationFilter();selectedDrawer=null;
+    return rollback;
+  }
+  void RestoreProfile() {
+    if(demo)throw new InvalidOperationException("演示环境不允许恢复真实数据库。");
+    var d=new OpenFileDialog{Filter="SQLite 备份 (*.db;*.sqlite;*.sqlite3)|*.db;*.sqlite;*.sqlite3",CheckFileExists=true,Multiselect=false};
+    if(d.ShowDialog(this)!=true)return;
+    if(IsActiveFile(d.FileName))throw new IOException("请选备份，而非当前库存。");
+    InventoryStore.InspectBackup(d.FileName);
+    if(MessageBox.Show(this,"从「"+Path.GetFileName(d.FileName)+"」恢复库存？\n当前库存会先保留为独立回退文件，源备份不会改变。",
+      "确认恢复备份",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+    string rollback=RestoreFromCopy(d.FileName);ShowPage("workbench");Say("已恢复；回退文件  "+Path.GetFileName(rollback));
   }
   bool IsActiveFile(string path){return string.Equals(Path.GetFullPath(path),Path.GetFullPath(database),StringComparison.OrdinalIgnoreCase);}
   void Backup() {
@@ -61,17 +87,42 @@ namespace Inventory {
     if(File.Exists(d.FileName)||IsActiveFile(d.FileName))throw new IOException("请选择一个新文件名，不覆盖已有数据库。");
     store.Backup(d.FileName);Say("完整备份已保存");
   }
-  string Csv(string v) {v=v??"";var dangerous=v.TrimStart();if(dangerous.Length>0&&"=+-@".IndexOf(dangerous[0])>=0)v="'"+v;return "\""+v.Replace("\"","\"\"")+"\"";}
+  static SaveFileDialog SheetSaveDialog(string title) {
+    return new SaveFileDialog{FileName=title,Filter="Excel (*.xlsx)|*.xlsx|CSV (*.csv)|*.csv",DefaultExt=".xlsx",AddExtension=true,OverwritePrompt=false};
+  }
+  void WriteTabularNew(string path,IEnumerable<string[]> rows) {
+    string target=Path.GetFullPath(path), ext=Path.GetExtension(target);
+    if(IsActiveFile(target)||File.Exists(target)||(!String.Equals(ext,".csv",StringComparison.OrdinalIgnoreCase)&&!String.Equals(ext,".xlsx",StringComparison.OrdinalIgnoreCase)))
+      throw new IOException("请用一个新的 .csv 或 .xlsx 文件，不覆盖现有文件。");
+    var stage=Path.Combine(Path.GetDirectoryName(target),".拾件导出-"+Guid.NewGuid().ToString("N")+".tmp");
+    try{
+      using(var stream=new FileStream(stage,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+        if(String.Equals(ext,".xlsx",StringComparison.OrdinalIgnoreCase))TabularFiles.WriteXlsx(stream,rows);
+        else using(var text=new StreamWriter(stream,new UTF8Encoding(true)))TabularFiles.WriteCsv(text,rows);
+      }
+      File.Move(stage,target);
+    }finally {if(File.Exists(stage))File.Delete(stage);}
+  }
+  IEnumerable<string[]> InventoryExportRows(){
+    yield return new[]{"库存ID","物料组","名称","值","分类","封装","规格","额定电压","数量口径","精确库存","估算库存","盒号","格号","上次盘点","数量备注","备注","状态"};
+    foreach(var p in store.ListParts(true))
+      yield return new[]{p.Id.ToString(),p.CatalogId.ToString(),p.Name,p.Value,p.Category,p.Package,p.Spec,
+        p.VoltageMax.ToString(),p.QtyMode,p.QtyExact.ToString(),p.QtyApprox.ToString(),p.Box,p.Slot,p.LastConfirmedAt,p.QtyNote,p.Note,p.Archived?"已归档":"在库"};
+  }
   void Export() {
-    var d=new SaveFileDialog{FileName="partsdesk-"+DateTime.Now.ToString("yyyyMMdd")+".csv",Filter="CSV (*.csv)|*.csv",AddExtension=true,OverwritePrompt=true};
+    var d=SheetSaveDialog("拾件库存-"+DateTime.Now.ToString("yyyyMMdd"));
     if(d.ShowDialog(this)!=true)return;
-    if(IsActiveFile(d.FileName)||!string.Equals(Path.GetExtension(d.FileName),".csv",StringComparison.OrdinalIgnoreCase))throw new IOException("只能导出 .csv，不覆盖数据库。");
-    using(var w=new StreamWriter(d.FileName,false,new UTF8Encoding(true))){
-      w.WriteLine("ID,名称,值,分类,封装,规格,额定电压,数量口径,精确库存,估算库存,盒号,格号,上次盘点,数量备注,备注,状态");
-      foreach(var p in store.ListParts(true))w.WriteLine(string.Join(",",new[]{p.Id.ToString(),p.Name,p.Value,p.Category,p.Package,p.Spec,
-        p.VoltageMax.ToString(),p.QtyMode,p.QtyExact.ToString(),p.QtyApprox.ToString(),p.Box,p.Slot,p.LastConfirmedAt,p.QtyNote,p.Note,p.Archived?"已归档":"在库"}.Select(Csv)));
-    }
-    Say("CSV 已导出");
+    WriteTabularNew(d.FileName,InventoryExportRows());
+    Say("库存表已导出；备份请使用 SQLite 快照。");
+  }
+  void SaveIntakeTemplate() {
+    var d=SheetSaveDialog("拾件-批量入库模板");
+    if(d.ShowDialog(this)!=true)return;
+    WriteTabularNew(d.FileName,new[]{
+      new[]{"操作","库存ID","名称","值","数量","封装","规格","分类","盒号","格号"},
+      new[]{"新增","","示例10k电阻","10k","25","0603","1%","电阻","A","03"}
+    });
+    Say("模板已保存，示例行可替换为实际到货记录。");
   }
   void Seed() {
     string stamp=DateTime.Now.AddDays(-5).ToString("yyyy-MM-dd HH:mm:ss",CultureInfo.InvariantCulture);

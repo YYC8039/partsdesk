@@ -99,7 +99,7 @@ namespace Inventory {
    close.MouseEnter+=delegate{close.Background=Graph("#5B292F","#F9DDE1");};
    close.MouseLeave+=delegate{close.Background=Brushes.Transparent;};
    var system=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
-   var label=Txt(demo?"演示数据":"本地预览",11,muted,true);
+   var label=Txt(demo?"演示数据":"本地库存",11,muted,true);
    label.Margin=Gap(4,0,10,0);if(!shortWindow)system.Children.Add(label);
    system.Children.Add(theme);
    system.Children.Add(new Border{Width=1,Height=19,Margin=Gap(5,0,5,0),Background=line});
@@ -133,7 +133,7 @@ namespace Inventory {
    var defs=new[]{
     new[]{"workbench","工作台","home","Ctrl+0"},new[]{"stock","元器件库存","stock","Ctrl+1"},
     new[]{"bom","BOM 对账","doc","Ctrl+2"},new[]{"bulk","批量入库","in",""},
-    new[]{"location","存储位置","box","Ctrl+4"},new[]{"history","领料流水","clock","Ctrl+5"},
+    new[]{"location","存储位置","box","Ctrl+4"},new[]{"history","库存流水","clock","Ctrl+5"},
     new[]{"data","数据管理","db","Ctrl+3"}
    };
    foreach(var item in defs){
@@ -154,14 +154,14 @@ namespace Inventory {
     help.ToolTip="帮助与快捷键";help.HorizontalContentAlignment=compact?HorizontalAlignment.Center:HorizontalAlignment.Left;
     help.Padding=Gap(compact?0:10,3,0,3);help.MinHeight=31;
     bottom.Children.Add(help);
-    if(!compact){var note=Txt(demo?"演示环境  /  本地运行":"独立预览  /  本地运行",10,muted);note.Margin=Gap(10,7,0,4);bottom.Children.Add(note);}
+    if(!compact){var note=Txt(demo?"演示环境  /  本地运行":"离线库存  /  本地运行",10,muted);note.Margin=Gap(10,7,0,4);bottom.Children.Add(note);}
     Dock(nav,bottom,System.Windows.Controls.Dock.Bottom);
    }
    nav.Children.Add(new Border());
    side.Child=nav;
   }
   void ShowHelp() {
-   MessageBox.Show(this,"Ctrl+0  工作台\nCtrl+1  库存　Ctrl+2  BOM　Ctrl+3  数据管理\nCtrl+4  存储位置　Ctrl+5  领料流水\nCtrl+K  全局找料　Ctrl+F  当前库存搜索\nCtrl+N  新增器件　Enter  打开选中记录\n\n预览使用独立数据库。演示库存不会替换原库存。领料流水目前只记录本应用确认的领料。","拾件 · 快捷键",MessageBoxButton.OK,MessageBoxImage.Information);
+   MessageBox.Show(this,"Ctrl+0  工作台\nCtrl+1  库存　Ctrl+2  BOM　Ctrl+3  数据管理\nCtrl+4  存储位置　Ctrl+5  领料流水\nCtrl+K  全局找料　Ctrl+F  当前库存搜索\nCtrl+N  新增器件　Enter  打开选中记录\n\n正式库和演示库独立。旧版库不会自动迁移。库存流水保留在本机。","拾件 · 快捷键",MessageBoxButton.OK,MessageBoxImage.Information);
   }
  }
 }

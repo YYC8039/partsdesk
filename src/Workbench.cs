@@ -52,6 +52,7 @@ namespace Inventory {
   void DrawWorkbench(){
    var parts=store.ListParts();
    var located=Locations(parts);
+   int kinds=parts.Select(x=>x.CatalogId).Distinct().Count();
    var work=new DockPanel{Margin=Gap(PageInset,shortWindow?6:12,PageInset,shortWindow?5:9)};
    canvas.Children.Add(work);
    dashboardContainsRail=dashboardWide;dashboardContainsLocation=dashboardWide;
@@ -69,7 +70,7 @@ namespace Inventory {
    var title=new StackPanel();
    title.Children.Add(OneLine("库存工作台",shortWindow?21:24,ink,true));
    if(!shortWindow) {
-    var intro=OneLine("在库 "+CountOf(parts.Count)+" 种   ·   精确库存 "+PieceCount(parts)+" 件"+(demo?"   ·   演示数据":""),12,muted,true);
+    var intro=OneLine("在库 "+CountOf(kinds)+" 种   ·   精确库存 "+PieceCount(parts)+" 件"+(demo?"   ·   演示数据":""),12,muted,true);
     intro.Margin=Gap(0,3,0,0);title.Children.Add(intro);
    }
    top.Children.Add(title);
@@ -77,9 +78,9 @@ namespace Inventory {
    if(!shortWindow) {
     var stat=Slots(1.02,1.09,1.0,1,1);
     var tiles=new[]{
-     Metric("元器件种类",CountOf(parts.Count),"活跃记录","box",Cyan),
+     Metric("元器件种类",CountOf(kinds),"同物料跨盒不重复","box",Cyan),
      Metric("精确库存",PieceCount(parts),"不含估算","layers",Good),
-     Metric("库存预警",CountOf(parts.Count(IsLow)),"精确数量 ≤ 5","warn",Accent),
+     Metric("盒位预警",CountOf(parts.Count(IsLow)),"逐盒精确数量 ≤ 5","warn",Accent),
      Metric("已记录盒位",CountOf(located.Count),"已使用","tag",Accent),
      Metric("待盘点",CountOf(parts.Count(IsStale)),"未确认或过期","clock",Cyan)
     };
@@ -100,7 +101,7 @@ namespace Inventory {
    rail.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
    rail.RowDefinitions.Add(new RowDefinition{Height=new GridLength(9)});
    rail.RowDefinitions.Add(new RowDefinition{Height=new GridLength(.89,GridUnitType.Star)});
-   LineOf(rail,CategoryPanel(parts),0);LineOf(rail,BomDashboard(parts),2);LineOf(rail,RecentFeed(false),4);Column(body,rail,1);
+   LineOf(rail,CategoryPanel(parts),0);LineOf(rail,BomDashboard(parts),2);LineOf(rail,MovementFeed(false),4);Column(body,rail,1);
   }
   Border Metric(string name,string num,string hint,string icon,Brush accent) {
    var content=new DockPanel{Margin=Gap(10,7,8,7),MinHeight=53};
@@ -127,7 +128,8 @@ namespace Inventory {
    public string Pkg{get{return String.IsNullOrWhiteSpace(Item.Package)?"—":Item.Package;}}
    public string Qty{get{return Quantity(Item);}}
    public string Cat{get{return DisplayCat(Item);}}
-   public string Spot{get{return HasLocation(Item)?LocLabel(LocKey(Item)):"—";}}
+   public string Spot{get{return HasLocation(Item)?LocShort(LocKey(Item)):"—";}}
+   public string FullSpot{get{return HasLocation(Item)?LocLabel(LocKey(Item)):"未记位置";}}
    public string Condition{get{return IsStale(Item)?"待盘点":IsLow(Item)?"低库存":Item.QtyMode=="exact"?"—":Item.QtyMode=="approx"?"估算":"仅记有";}}
    public string QtySignal{get{return Item.QtyMode=="exact"?(Item.QtyExact.GetValueOrDefault()==0?"empty":IsLow(Item)?"low":"exact"):"uncertain";}}
   }
@@ -198,7 +200,7 @@ namespace Inventory {
    var slot=new FrameworkElementFactory(typeof(Border));
    slot.SetValue(Border.PaddingProperty,new Thickness(5,2,5,2));slot.SetValue(Border.CornerRadiusProperty,new CornerRadius(4));
    slot.SetValue(Border.BackgroundProperty,HeaderFill);slot.SetValue(Border.HorizontalAlignmentProperty,HorizontalAlignment.Left);
-   slot.AppendChild(CellText("Spot",ink));CellVisual(table,5,slot,"Spot");
+   var tagText=CellText("Spot",ink);tagText.SetBinding(TextBlock.ToolTipProperty,new Binding("FullSpot"));slot.AppendChild(tagText);CellVisual(table,5,slot,"Spot");
    var overlay=new Grid{Children={table}};
    var empty=Txt("这个分类下没有库存记录",12,muted);empty.HorizontalAlignment=HorizontalAlignment.Center;empty.VerticalAlignment=VerticalAlignment.Center;
    empty.IsHitTestVisible=false;overlay.Children.Add(empty);
@@ -223,7 +225,7 @@ namespace Inventory {
    table.PreviewKeyDown+=delegate(object _,KeyEventArgs e){if(e.Key==Key.Enter&&table.SelectedItem is DeskPart){e.Handled=true;Guard(delegate{OpenDeskPart(table);});}};
    var menu=new ContextMenu();
    var inspect=new MenuItem{Header="查看库存记录"};inspect.Click+=delegate{Guard(delegate{OpenDeskPart(table);});};
-   var spotCopy=new MenuItem{Header="复制选中盒位"};spotCopy.Click+=delegate{Guard(delegate{var p=table.SelectedItem as DeskPart;if(p!=null&&HasLocation(p.Item)){Clipboard.SetText(p.Spot);Say("已复制 "+p.Spot);}});};
+   var spotCopy=new MenuItem{Header="复制选中盒位"};spotCopy.Click+=delegate{Guard(delegate{var p=table.SelectedItem as DeskPart;if(p!=null&&HasLocation(p.Item)){Clipboard.SetText(p.FullSpot);Say("已复制 "+p.FullSpot);}});};
    menu.Items.Add(inspect);menu.Items.Add(spotCopy);table.ContextMenu=menu;
    layout.Children.Add(overlay);return Card(layout,new Thickness(0));
   }

@@ -1,0 +1,14 @@
+name: Windows core tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run noninteractive tests
+        shell: pwsh
+        run: .\test.ps1 -CoreOnly

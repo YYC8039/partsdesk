@@ -11,13 +11,13 @@ using System.Xml.Linq;
 
 namespace Inventory.Bom {
  public sealed class BomLine {
-  public int SourceRow {get;set;} public int Quantity {get;set;}
+  public int SourceRow {get;set;} public int Quantity {get;set;} public int ExtraQuantity {get;set;}
   public string Reference {get;set;} public string Name {get;set;} public string Value {get;set;}
   public string Package {get;set;} public string Spec {get;set;} public string Mpn {get;set;} public string Lcsc {get;set;}
   public bool DoNotPlace {get;set;}
  }
  public sealed class StockItem {
-  public int Id {get;set;} public int Quantity {get;set;} public string Name {get;set;}
+  public int Id {get;set;} public long CatalogId {get;set;} public int Quantity {get;set;} public string Name {get;set;}
   public string Value {get;set;} public string Package {get;set;} public string Spec {get;set;}
   public string Mpn {get;set;} public string Lcsc {get;set;} public string Mode {get;set;}
   public string Location {get;set;} public DateTime? LastConfirmed {get;set;}
@@ -30,7 +30,7 @@ namespace Inventory.Bom {
   public List<StockItem> Candidates {get;set;} public List<Allocation> Allocations {get;set;}
   public IEnumerable<string> Locations {get {return Candidates.Select(x=>x.Location).Where(x=>!String.IsNullOrWhiteSpace(x)).Distinct();}}
  }
- public static class BomParser {
+ public static partial class BomParser {
   const int Limit = 16*1024*1024;
   public static List<BomLine> ParseFile(string path) {using(var f=File.OpenRead(path)) return String.Equals(Path.GetExtension(path),".xlsx",StringComparison.OrdinalIgnoreCase)?ParseXlsx(f):ParseText(Decode(ReadBytes(f,Limit)));}
   static byte[] ReadBytes(Stream s,int limit) {using(var b=new MemoryStream()){var a=new byte[16384];int n;while((n=s.Read(a,0,a.Length))>0){if(b.Length+n>limit)throw new FormatException("导入文件超出大小限制。");b.Write(a,0,n);}return b.ToArray();}}
@@ -71,11 +71,18 @@ namespace Inventory.Bom {
   static bool Header(int[] c){return (c[7]>=0||c[0]>=0) && Enumerable.Range(1,6).Any(i=>i!=4&&c[i]>=0);}
   sealed class Row {public int Number; public string[] Cells;}
   static string Cell(string[] a,int n) {return n>=0&&n<a.Length?(a[n]??"").Trim():"";}
-  static List<BomLine> ConvertRows(List<Row> rows) {
+  static List<BomLine> ConvertRows(List<Row> rows, BomImportMapping mapping = null) {
    int hdr=-1;int[] cols=null;
-   for(int i=0;i<rows.Count&&i<20;i++) { var c=Columns(rows[i].Cells);if(Header(c)){hdr=i;cols=c;break;} }
+   if(mapping!=null){
+    hdr=rows.FindIndex(r=>r.Number==mapping.HeaderRow);
+    if(hdr<0)throw Bad(mapping.HeaderRow,"找不到指定表头行");
+    cols=MappedColumns(mapping,rows[hdr].Cells.Length);
+   } else {
+    for(int i=0;i<rows.Count&&i<20;i++) { var c=Columns(rows[i].Cells);if(Header(c)){hdr=i;cols=c;break;} }
+   }
    if(hdr<0)throw new FormatException("未找到 BOM 表头；至少需要物料标识与数量或位号。");
    var ans=new List<BomLine>();
+   var placedRefs=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
    for(int i=hdr+1;i<rows.Count;i++){
     var row=rows[i];var a=row.Cells;
     if(a.All(String.IsNullOrWhiteSpace))continue;
@@ -97,6 +104,11 @@ namespace Inventory.Bom {
      else if(!Decimal.TryParse(v[7],NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out quantity)||quantity!=(int)Math.Min(quantity,Int32.MaxValue)||quantity<(b.DoNotPlace?0:1))throw Bad(row.Number,"数量必须是范围内的整数；装配件须大于零");
      else b.Quantity=(int)quantity;
     }
+    if(!b.DoNotPlace){
+     // Recognized single designators must never be counted twice across rows.
+     foreach(var reference in Regex.Split(b.Reference,@"[\s,;，；、]+").Where(x=>Regex.IsMatch(x,@"^[A-Za-z][A-Za-z0-9_]*[0-9]+$")))
+      if(!placedRefs.Add(reference))throw Bad(row.Number,"位号重复："+reference);
+    }
     ans.Add(b);
    }
    if(ans.Count==0)throw new FormatException("找到表头，但没有物料行。");
@@ -109,11 +121,13 @@ namespace Inventory.Bom {
    text=text.TrimStart('\uFEFF');
    string first=text.Split('\n')[0].TrimEnd('\r');char[] ds=new[]{'\t',',',';'};
    if(first.Length==5&&first.StartsWith("sep=",StringComparison.OrdinalIgnoreCase)){ds=new[]{first[4]};int n=text.IndexOf('\n');text=n<0?"":text.Substring(n+1);}
+   int offset=first.Length==5&&first.StartsWith("sep=",StringComparison.OrdinalIgnoreCase)?1:0;
    FormatException last=null;
    foreach(char sep in ds) {
     List<Row> rows;
     try {rows=Delimited(text,sep);}catch(FormatException e){last=e;continue;}
     if(!rows.Take(20).Any(r=>Header(Columns(r.Cells))))continue;
+    if(offset!=0)foreach(var row in rows)row.Number+=offset;
     return ConvertRows(rows);
    }
    throw last??new FormatException("未识别 CSV/TSV 的 BOM 表头。");
@@ -147,6 +161,12 @@ namespace Inventory.Bom {
   static string XAttr(XElement e,string key){return (string)e.Attributes().FirstOrDefault(a=>a.Name.LocalName==key);}
   static IEnumerable<XElement> Nodes(XContainer e,string name){return e.Descendants().Where(x=>x.Name.LocalName==name);}
   public static List<BomLine> ParseXlsx(Stream stream) {
+   foreach(var entry in ReadSheets(stream)){
+    if(entry.Value.Take(20).Any(r=>Header(Columns(r.Cells))))return ConvertRows(entry.Value);
+   }
+   throw new FormatException("找不到含 BOM 表头的可见工作表。");
+  }
+  static IEnumerable<KeyValuePair<string,List<Row>>> ReadSheets(Stream stream) {
    using(var archive=new ZipArchive(stream,ZipArchiveMode.Read,true)){
     var book=ReadXml(archive.GetEntry("xl/workbook.xml"));
     var rel=ReadXml(archive.GetEntry("xl/_rels/workbook.xml.rels"));
@@ -175,9 +195,8 @@ namespace Inventory.Bom {
       }
       rows.Add(new Row { Number=nr,Cells=a.ToArray() });
      }
-     if(rows.Take(20).Any(r=>Header(Columns(r.Cells))))return ConvertRows(rows);
+     yield return new KeyValuePair<string,List<Row>>(XAttr(sheet,"name")??"",rows);
     }
-    throw new FormatException("找不到含 BOM 表头的可见工作表。");
    }
   }
  }
@@ -194,7 +213,15 @@ namespace Inventory.Bom {
    return "";
   }
   public static string NormalizeValue(string input,string family){
-   string a=Regex.Replace(S(input),@"\s+","").Replace("Ω","R").Replace("ω","R").Replace("μ","u").Replace("µ","u");
+   string a=Regex.Replace(S(input),@"\s+","").Replace("μ","u").Replace("µ","u");
+   if(family=="R"){
+    a=Regex.Replace(a,@"[Ωω]$","").Replace("Ω","R").Replace("ω","R");
+   }
+   if(family=="C" && Regex.IsMatch(a,@"^[1-9][0-9][0-6]$")){
+    decimal value=Decimal.Parse(a.Substring(0,2),CultureInfo.InvariantCulture)*0.000000000001m;
+    for(int i=0;i<a[2]-'0';i++)value*=10;
+    return "C:"+value.ToString("G29",CultureInfo.InvariantCulture);
+   }
    if(String.IsNullOrEmpty(a))return "";
    if(family=="R"||family=="C"||family=="L"){
     var infix=Regex.Match(a,@"^([0-9]+)([RrKkMmUunp])([0-9]+)$");
@@ -218,10 +245,10 @@ namespace Inventory.Bom {
    string v=K(value);return v.Length>0&&(v==K(canonical)||(aliases??Enumerable.Empty<string>()).Any(a=>K(a)==typed+":"+v));
   }
   static bool IdentityCompatible(BomLine b,StockItem s){
-   if(K(b.Package).Length>0&&K(s.Package).Length>0&&P(b.Package)!=P(s.Package))return false;
+   if(K(b.Package).Length>0&&P(b.Package)!=P(s.Package))return false;
    if(K(b.Spec).Length>0&&!SameSpec(b,s))return false;
    string f=Family(b.Name,b.Reference);if(f.Length==0)f=Family(s.Name,"");
-   if(f.Length>0&&K(b.Value).Length>0&&K(s.Value).Length>0&&NormalizeValue(b.Value,f)!=NormalizeValue(s.Value,f))return false;
+   if(f.Length>0&&K(b.Value).Length>0&&NormalizeValue(b.Value,f)!=NormalizeValue(s.Value,f))return false;
    return true;
   }
   static int Mode(StockItem s){
@@ -239,31 +266,95 @@ namespace Inventory.Bom {
    if(S(b.Value).Length>0&&S(s.Value).Length>0&&NormalizeValue(b.Value,f)==NormalizeValue(s.Value,f))return true;
    return K(b.Name).Length>0&&K(b.Name)==K(s.Name);
   }
+  // Local to one immutable planning pass. Values are stock-list positions, not IDs.
+  sealed class PlanIndex {
+   readonly List<StockItem> stock;
+   readonly Dictionary<string,List<int>> ids=NewMap(),names=NewMap();
+   readonly Dictionary<string,Dictionary<string,List<int>>> byFamily=new Dictionary<string,Dictionary<string,List<int>>>(StringComparer.Ordinal);
+   readonly Dictionary<string,Dictionary<string,List<int>>> stockFamilyValues=new Dictionary<string,Dictionary<string,List<int>>>(StringComparer.Ordinal);
+   static readonly string[] Families={"","R","C","L"};
+   static Dictionary<string,List<int>> NewMap(){return new Dictionary<string,List<int>>(StringComparer.Ordinal);}
+   static void Put(Dictionary<string,List<int>> map,string key,int position){
+    List<int> occurrences;
+    if(!map.TryGetValue(key,out occurrences)){occurrences=new List<int>();map.Add(key,occurrences);}
+    if(occurrences.Count==0||occurrences[occurrences.Count-1]!=position)occurrences.Add(position);
+   }
+   static void Add(SortedSet<int> to,Dictionary<string,List<int>> map,string key){
+    List<int> positions;
+    if(map.TryGetValue(key,out positions))to.UnionWith(positions);
+   }
+   public PlanIndex(List<StockItem> items){
+    stock=items;
+    foreach(string f in Families){byFamily.Add(f,NewMap());stockFamilyValues.Add(f,NewMap());}
+    for(int i=0;i<items.Count;i++){
+     var item=items[i];string name=K(item.Name), lc=K(item.Lcsc),mp=K(item.Mpn);
+     if(name.Length!=0)Put(names,name,i);
+     if(lc.Length!=0)Put(ids,"LCSC:"+lc,i);
+     if(mp.Length!=0)Put(ids,"MPN:"+mp,i);
+     foreach(var alias in item.Aliases??Enumerable.Empty<string>()){
+      string key=K(alias);
+      if(key.StartsWith("LCSC:",StringComparison.Ordinal)||key.StartsWith("MPN:",StringComparison.Ordinal))Put(ids,key,i);
+     }
+     if(S(item.Value).Length==0)continue;
+     string ownFamily=Family(item.Name,"");
+     foreach(string f in Families){
+      string v=NormalizeValue(item.Value,f);
+      Put(byFamily[f],v,i);
+      if(f==ownFamily)Put(stockFamilyValues[f],v,i);
+     }
+    }
+   }
+   IEnumerable<StockItem> Items(SortedSet<int> positions){return positions.Select(i=>stock[i]);}
+   public IEnumerable<StockItem> ByIdentifier(BomLine line){
+    var positions=new SortedSet<int>();string lc=K(line.Lcsc),mp=K(line.Mpn);
+    if(lc.Length!=0)Add(positions,ids,"LCSC:"+lc);
+    if(mp.Length!=0)Add(positions,ids,"MPN:"+mp);
+    return Items(positions);
+   }
+   public IEnumerable<StockItem> ByNatural(BomLine line){
+    var positions=new SortedSet<int>();string f=Family(line.Name,line.Reference);
+    if(f.Length!=0&&S(line.Value).Length!=0)Add(positions,byFamily[f],NormalizeValue(line.Value,f));
+    return Items(positions);
+   }
+   public IEnumerable<StockItem> ByPossible(BomLine line){
+    var positions=new SortedSet<int>();string f=Family(line.Name,line.Reference),name=K(line.Name);
+    if(name.Length!=0)Add(positions,names,name);
+    if(S(line.Value).Length!=0){
+     if(f.Length!=0)Add(positions,byFamily[f],NormalizeValue(line.Value,f));
+     else foreach(string candidateFamily in Families)Add(positions,stockFamilyValues[candidateFamily],NormalizeValue(line.Value,candidateFamily));
+    }
+    return Items(positions);
+   }
+  }
   public static List<PlanLine> Plan(IEnumerable<BomLine> lines,IEnumerable<StockItem> stocks,int builds){
    if(lines==null||stocks==null)throw new ArgumentNullException(lines==null?"lines":"stocks");
    if(builds<1)throw new ArgumentOutOfRangeException("builds");
    var stock=stocks.ToList(); 
    if(stock.Any(x=>x==null||x.Id<=0||x.Quantity<0)||stock.GroupBy(x=>x.Id).Any(g=>g.Count()>1))throw new ArgumentException("库存 ID 必须为唯一正整数，库存不得为负。");
+   var index=new PlanIndex(stock);
    var rem=stock.ToDictionary(x=>x.Id,x=>x.Quantity);
    var result=new List<PlanLine>();
    foreach(var b in lines){
-    if(b==null||b.Quantity<0||(!b.DoNotPlace&&b.Quantity==0))throw new ArgumentException("BOM 数量无效。");
-    int required=b.DoNotPlace?0:checked(b.Quantity*builds);
+    if(b==null||b.Quantity<0||b.ExtraQuantity<0||(!b.DoNotPlace&&b.Quantity==0))throw new ArgumentException("BOM 数量无效。");
+    int required=b.DoNotPlace?0:checked(b.Quantity*builds+b.ExtraQuantity);
     var line=new PlanLine{Bom=b,Required=required,Candidates=new List<StockItem>(),Allocations=new List<Allocation>()};
     result.Add(line);
     if(b.DoNotPlace){line.Status="Skipped";continue;}
     bool lc=K(b.Lcsc).Length>0,mp=K(b.Mpn).Length>0;
     List<StockItem> good;
     if(lc||mp){
-     var seen=stock.Where(s=>Has(b.Lcsc,"LCSC",s.Lcsc,s.Aliases)||Has(b.Mpn,"MPN",s.Mpn,s.Aliases)).ToList();
+     var seen=index.ByIdentifier(b).Where(s=>Has(b.Lcsc,"LCSC",s.Lcsc,s.Aliases)||Has(b.Mpn,"MPN",s.Mpn,s.Aliases)).ToList();
      good=seen.Where(s=>(!lc||Has(b.Lcsc,"LCSC",s.Lcsc,s.Aliases))&&(!mp||Has(b.Mpn,"MPN",s.Mpn,s.Aliases))&&IdentityCompatible(b,s)).ToList();
      if(seen.Count!=good.Count){line.Status="Ambiguous";line.Candidates=seen;continue;}
-    }else{good=stock.Where(s=>Natural(b,s)).ToList();}
+    }else{good=index.ByNatural(b).Where(s=>Natural(b,s)).ToList();}
     line.Candidates=good;
-    if(good.Count==0){line.Candidates=stock.Where(s=>Possible(b,s)).Take(20).ToList();line.Status=line.Candidates.Count>0?"Ambiguous":"NotFound";if(line.Status=="NotFound")line.Shortage=required;continue;}
+    if(good.Count==0){line.Candidates=index.ByPossible(b).Where(s=>Possible(b,s)).Take(20).ToList();line.Status=line.Candidates.Count>0?"Ambiguous":"NotFound";if(line.Status=="NotFound")line.Shortage=required;continue;}
     if(good.Count>1){
      string mpn=K(good[0].Mpn),lcsc=K(good[0].Lcsc),package=P(good[0].Package),spec=K(good[0].Spec);
-     if((!lc&&!mp)||(mpn.Length==0&&lcsc.Length==0)||good.Any(x=>K(x.Mpn)!=mpn||K(x.Lcsc)!=lcsc||P(x.Package)!=package||K(x.Spec)!=spec)){
+     bool sameCatalog=!lc&&!mp&&good[0].CatalogId>0&&good.All(x=>x.CatalogId==good[0].CatalogId);
+     bool compatibleLocations=good.All(x=>P(x.Package)==package&&K(x.Spec)==spec);
+     bool sameExplicit=(lc||mp)&&(mpn.Length>0||lcsc.Length>0)&&good.All(x=>K(x.Mpn)==mpn&&K(x.Lcsc)==lcsc);
+     if(!compatibleLocations||!(sameCatalog||sameExplicit)){
       line.Status="Ambiguous";continue;
      }
     }

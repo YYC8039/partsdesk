@@ -1,0 +1,73 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+
+namespace Inventory {
+ internal sealed class Startup {
+  const string ProfileFile=".partsdesk-workbench-profile";
+  const string Signature="PartsDesk.Workbench.1";
+  public string Database,Proof,Import;
+  public bool Demo,VerifyDemo,VerifyClean;
+
+  internal static bool VerificationRequest(string[] args) {
+   return args.Length>0&&(args[0]=="--verify"||args[0]=="--verify-clean");
+  }
+  internal static Startup Open(string[] args) {
+   bool verify=(args.Length==2||args.Length==4)&&args[0]=="--verify";
+   bool clean=args.Length==2&&args[0]=="--verify-clean";
+   bool demo=args.Length==1&&args[0]=="--demo";
+   bool location=args.Length==2&&args[0]=="--data-dir";
+   bool migrate=args.Length==2&&args[0]=="--import-legacy";
+   if(args.Length!=0&&!verify&&!clean&&!demo&&!location&&!migrate)
+    throw new ArgumentException("用法：PartsDesk.exe [--demo | --data-dir 本机空目录 | --import-legacy 旧库.db]");
+   var s=new Startup{Demo=demo||verify,VerifyDemo=verify,VerifyClean=clean,Import=migrate?Path.GetFullPath(args[1]):null};
+   if(verify||clean){
+    s.Proof=Path.GetFullPath(args[1]);
+    EnsureRegularDirectory(s.Proof);
+    if(Directory.EnumerateFileSystemEntries(s.Proof).Any())throw new InvalidOperationException("测试目录必须为空；不会把合成测试写进已有目录。");
+   }
+   string home=location?Path.GetFullPath(args[1]):clean?Path.Combine(s.Proof,"isolated-inventory"):
+       Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PartsDeskWorkbench");
+   if(!verify) PrepareHome(home);
+   s.Database=verify?Path.Combine(s.Proof,"synthetic-test.db"):Path.Combine(home,demo?"demo.db":"parts.db");
+   RejectSpecialFile(s.Database);
+   return s;
+  }
+  static void EnsureRegularDirectory(string d) {
+   var full=Path.GetFullPath(d);
+   for(var part=new DirectoryInfo(full);part!=null;part=part.Parent) {
+    if(part.Exists&&(part.Attributes&FileAttributes.ReparsePoint)!=0)
+     throw new IOException("不会通过目录链接打开库存；请选择普通本地目录。");
+   }
+   Directory.CreateDirectory(full);
+   if((File.GetAttributes(full)&FileAttributes.ReparsePoint)!=0)throw new IOException("库存路径是目录链接。");
+  }
+  static void RejectSpecialFile(string f) {
+   if(Directory.Exists(f))throw new IOException("数据库文件名被目录占用。");
+   if(File.Exists(f)&&(File.GetAttributes(f)&FileAttributes.ReparsePoint)!=0)
+    throw new IOException("拒绝打开数据库或配置标记的链接。");
+  }
+  static void PrepareHome(string home) {
+   EnsureRegularDirectory(home);
+   string mark=Path.Combine(home,ProfileFile);
+   RejectSpecialFile(mark);
+   if(!File.Exists(mark)){
+    if(Directory.EnumerateFileSystemEntries(home).Any())
+     throw new IOException("目录已含文件但不是拾件工作台档案。请选择新的空目录，或从应用内只读复制旧库。");
+    using(var file=new FileStream(mark,FileMode.CreateNew,FileAccess.Write,FileShare.Read))
+    using(var writer=new StreamWriter(file,new UTF8Encoding(false)))writer.Write(Signature);
+   }
+   if(File.ReadAllText(mark,Encoding.UTF8)!=Signature)
+    throw new IOException("数据目录标记不兼容。本次未打开任何数据库。");
+  }
+  public string LockName() {
+   using(var hash=SHA256.Create()){
+    byte[] key=hash.ComputeHash(Encoding.UTF8.GetBytes(Path.GetFullPath(Database).ToUpperInvariant()));
+    return "Local\\PartsDeskWorkbench-"+BitConverter.ToString(key).Replace("-","");
+   }
+  }
+ }
+}

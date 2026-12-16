@@ -1,20 +1,50 @@
+param(
+    [switch]$CoreOnly,
+    [switch]$Benchmark,
+    [string]$ProofRoot
+)
 $ErrorActionPreference = 'Stop'
 $base = $PSScriptRoot
 & "$base\build.ps1"
 $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $csc = Join-Path $fw 'csc.exe'
-& $csc /nologo /codepage:65001 /langversion:5 /platform:x64 "/out:$base\out\InventoryTests.exe" "$base\src\InventoryDomain.cs" "$base\src\InventoryStore.cs" "$base\tests\InventoryTests.cs"
-if ($LASTEXITCODE) { throw 'Inventory test compilation failed.' }
-& "$base\out\InventoryTests.exe"
-if ($LASTEXITCODE) { throw 'Inventory tests failed.' }
-& $csc /nologo /codepage:65001 /langversion:5 /platform:x64 "/out:$base\out\BomTests.exe" "/r:$fw\System.IO.Compression.dll" "/r:$fw\System.Xml.Linq.dll" "$base\src\Bom.cs" "$base\tests\BomTests.cs"
-if ($LASTEXITCODE) { throw 'BOM test compilation failed.' }
-& "$base\out\BomTests.exe"
-if ($LASTEXITCODE) { throw 'BOM tests failed.' }
-$proof = Join-Path "$base\out" ("proof-"+(Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
-& "$base\out\PartsDesk.exe" --verify "$proof" | Out-Null
-if (-not (Test-Path -LiteralPath "$proof\verification.txt")) {
-    if (Test-Path -LiteralPath "$proof\verification-failed.txt") { Get-Content -LiteralPath "$proof\verification-failed.txt" }
-    throw "Desktop verification failed: $proof"
+$zipRefs = @("/r:$fw\System.IO.Compression.dll", "/r:$fw\System.Xml.Linq.dll")
+function Run-Core($name, [string[]]$modules, [string[]]$refs = @()) {
+    $exe = Join-Path "$base\out" "$name.exe"
+    $sources = @($modules | ForEach-Object { Join-Path "$base\src" "$_.cs" })
+    & $csc /nologo /codepage:65001 /langversion:5 /platform:x64 /optimize+ "/out:$exe" @refs @sources "$base\tests\$name.cs"
+    if ($LASTEXITCODE -ne 0) { throw "$name compilation failed." }
+    & $exe
+    if ($LASTEXITCODE -ne 0) { throw "$name failed." }
 }
-Get-Content -LiteralPath "$proof\verification.txt"
+$inventory = @('InventoryDomain', 'InventoryStore', 'InventoryMovements', 'Recovery')
+$bom = @('Bom','BomImportMapping')
+Run-Core InventoryTests $inventory
+Run-Core MovementTests $inventory
+Run-Core RecoveryTests $inventory
+Run-Core BomTests $bom $zipRefs
+Run-Core TabularTests (@('TabularFiles') + $bom) $zipRefs
+if ($Benchmark) { Run-Core BomScale $bom $zipRefs }
+if ($CoreOnly) { return }
+if ([string]::IsNullOrWhiteSpace($ProofRoot)) { $ProofRoot = Join-Path $base 'out' }
+$campaign = 'proof-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '-' + [Guid]::NewGuid().ToString('N').Substring(0,8)
+function Run-Desktop($mode, $suffix, [string[]]$viewport = @()) {
+    $proof = Join-Path $ProofRoot ($campaign + $suffix)
+    $cli = @($mode,$proof) + $viewport
+    & "$base\out\PartsDesk.exe" @cli | Out-Null
+    $report = Join-Path $proof 'verification.txt'
+    $failure = Join-Path $proof 'verification-failed.txt'
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $report)) {
+        if (Test-Path -LiteralPath $failure) { Get-Content -Encoding UTF8 -LiteralPath $failure }
+        throw "Desktop verification failed: $proof"
+    }
+    Write-Output $proof
+    Get-Content -Encoding UTF8 -LiteralPath $report
+    $viewportLog = Join-Path $proof 'viewport.txt'
+    if (Test-Path -LiteralPath $viewportLog) { Get-Content -LiteralPath $viewportLog }
+}
+Run-Desktop --verify-clean '-inventory'
+Run-Desktop --verify '-wide'
+Run-Desktop --verify '-1092x580' @('1092','580')
+Run-Desktop --verify '-910x483' @('910','483')
+Run-Desktop --verify '-750x418' @('750','418')

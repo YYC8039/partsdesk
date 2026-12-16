@@ -14,7 +14,7 @@ using Inventory.Bom;
 
 namespace Inventory {
  internal sealed partial class Desk {
-  string bomText="", bomPath="", buildCount="1";
+  string bomText="", bomPath="", buildCount="1", spareCount="0";
   List<PlanLine> result;
   List<BomLine> bomCache;
   List<StockChange> release;
@@ -56,12 +56,16 @@ namespace Inventory {
     var inputPanel=new DockPanel();
     var commands=new WrapPanel{Margin=Gap(0,0,0,8)};
     var fileBtn=Btn("打开文件",ChooseBom);fileBtn.ToolTip="CSV、TSV、XLSX；也可把文件拖到输入框";
-    var clear=Btn("清空",delegate{bomPath="";bomCache=null;bomInput.IsReadOnly=false;bomInput.Clear();InvalidatePlan();Say("输入已清空");});
+    columnMapButton=Btn("调整列",OpenCurrentMapping);
+    var clear=Btn("清空",delegate{bomPath="";manuallyMappedText=false;bomCache=null;bomInput.IsReadOnly=false;bomInput.Clear();InvalidatePlan();Say("输入已清空");});
     computeButton=Btn("检查库存",Compute,true);
     var builds=new TextBox{Text=buildCount,Width=60,ToolTip="1–10000 块"};
     System.Windows.Automation.AutomationProperties.SetName(builds,"生产板数");
     builds.TextChanged+=delegate{buildCount=builds.Text;InvalidatePlan();};
-    foreach(FrameworkElement item in new FrameworkElement[]{fileBtn,clear,Txt("板数",12,muted,true),builds,computeButton}){
+    var spares=new TextBox{Text=spareCount,Width=53,ToolTip="每个装配 BOM 行额外准备的件数，不按板数累乘。"};
+    System.Windows.Automation.AutomationProperties.SetName(spares,"每行额外备料");
+    spares.TextChanged+=delegate{spareCount=spares.Text;InvalidatePlan();};
+    foreach(FrameworkElement item in new FrameworkElement[]{fileBtn,columnMapButton,clear,Txt("板数",12,muted,true),builds,Txt("每行备料",11,muted,true),spares,computeButton}){
       item.Margin=Gap(0,0,8,4);commands.Children.Add(item);
     }
     Dock(inputPanel,commands,System.Windows.Controls.Dock.Top);
@@ -70,9 +74,9 @@ namespace Inventory {
       VerticalContentAlignment=VerticalAlignment.Top,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
       HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,Height=75,AllowDrop=true};
     System.Windows.Automation.AutomationProperties.SetName(bomInput,"带表头的 BOM 文本");
-    bomInput.TextChanged+=delegate{if(bomPath==""){bomText=bomInput.Text;InvalidatePlan();}};
+    bomInput.TextChanged+=delegate{if(bomPath==""){bomText=bomInput.Text;manuallyMappedText=false;bomCache=null;InvalidatePlan();}};
     bomInput.PreviewDragOver+=delegate(object sender,DragEventArgs e){if(e.Data.GetDataPresent(DataFormats.FileDrop)){e.Effects=DragDropEffects.Copy;e.Handled=true;}};
-    bomInput.Drop+=delegate(object sender,DragEventArgs e){if(e.Data.GetDataPresent(DataFormats.FileDrop)){e.Handled=true;var a=(string[])e.Data.GetData(DataFormats.FileDrop);Guard(delegate{if(a.Length!=1)throw new FormatException("请每次只拖入一个 BOM 文件。");LoadBom(a[0]);});}};
+    bomInput.Drop+=delegate(object sender,DragEventArgs e){if(e.Data.GetDataPresent(DataFormats.FileDrop)){e.Handled=true;var a=(string[])e.Data.GetData(DataFormats.FileDrop);Guard(delegate{if(a.Length!=1)throw new FormatException("请每次只拖入一个 BOM 文件。");ReadBomSource(a[0]);});}};
     var entry=new Grid();entry.Children.Add(bomInput);
     var prompt=Txt("把带表头的 BOM 粘贴到这里，或将文件拖入。",12,muted);prompt.VerticalAlignment=VerticalAlignment.Top;
     prompt.Margin=Gap(11,9,0,0);prompt.IsHitTestVisible=false;entry.Children.Add(prompt);
@@ -98,7 +102,7 @@ namespace Inventory {
 
     var actions=new WrapPanel{Margin=Gap(0,4,0,0)};
     copyButton=Btn("复制采购清单",CopyBuy);
-    exportBuyButton=Btn("导出采购 CSV",ExportBuy);
+    exportBuyButton=Btn("导出采购清单",ExportBuy);
     releaseButton=Btn("确认领料",Release,true);
     undoButton=Btn("撤销领料",UndoLast);
     foreach(var b in new[]{copyButton,exportBuyButton,releaseButton,undoButton}){b.Margin=Gap(0,0,7,2);actions.Children.Add(b);}
@@ -154,11 +158,15 @@ namespace Inventory {
   }
   void ChooseBom(){
     var d=new OpenFileDialog{Filter="BOM 文件 (*.csv;*.tsv;*.xlsx;*.txt)|*.csv;*.tsv;*.xlsx;*.txt",CheckFileExists=true,Multiselect=false};
-    if(d.ShowDialog(this)==true)LoadBom(d.FileName);
+    if(d.ShowDialog(this)==true)ReadBomSource(d.FileName);
+  }
+  void ReadBomSource(string p) {
+    try{LoadBom(p);}
+    catch(FormatException){MapBom(p,"");}
   }
   void LoadBom(string p) {
     var next=BomParser.ParseFile(p);
-    bomCache=next;bomPath=p;bomText="";InvalidatePlan();bomInput.IsReadOnly=true;
+    bomCache=next;manuallyMappedText=false;bomPath=p;bomText="";InvalidatePlan();bomInput.IsReadOnly=true;
     bomInput.Text="已加载文件："+Path.GetFileName(p)+"\n共 "+next.Count+" 行。清空后可改为粘贴。";
     Say("BOM 已读取，点击「开始对账」");
   }
@@ -169,18 +177,21 @@ namespace Inventory {
     if(!string.IsNullOrWhiteSpace(p.VoltageMax.ToString())){
       if(string.IsNullOrWhiteSpace(p.Spec)) { /* conservatively retain voltage as exact spec below */ }
     }
-    return new StockItem{Id=checked((int)p.Id),Name=p.Name,Value=string.IsNullOrWhiteSpace(p.Value)?p.ValueNorm:p.Value,Package=p.Package,
+    return new StockItem{Id=checked((int)p.Id),CatalogId=p.CatalogId,Name=p.Name,Value=string.IsNullOrWhiteSpace(p.Value)?p.ValueNorm:p.Value,Package=p.Package,
       Spec=(p.Spec??"")+(p.VoltageMax.HasValue?" "+p.VoltageMax.Value+"V":""),Mpn=(p.Category=="电阻"||p.Category=="电容")?null:(p.Value??p.Name),Lcsc=v.Success?v.Value:null,
       Quantity=(int)Math.Min(int.MaxValue,Math.Max(0L,p.QtyMode=="exact"?(p.QtyExact??0):p.QtyMode=="approx"?(p.QtyApprox??0):0)),
-      Mode=p.QtyMode=="exact"?"Exact":p.QtyMode=="approx"?"Approximate":"Existence",Location=Locate(p),
+      Mode=p.QtyMode=="exact"&&p.QtyExact.HasValue?"Exact":p.QtyMode=="approx"&&p.QtyApprox.HasValue?"Approximate":"Existence",Location=Locate(p),
       LastConfirmed=DateTime.TryParse(p.LastConfirmedAt,CultureInfo.InvariantCulture,DateTimeStyles.None,out last)?(DateTime?)last:null,Aliases=partNumbers};
   }
   void Compute(){
     InvalidatePlan(); int builds;
     if(!int.TryParse(buildCount,out builds)||builds<1||builds>10000)throw new FormatException("板数请填写 1－10000 的整数。");
-    var source=bomPath==""?BomParser.ParseText(bomInput.Text):bomCache;
+    int spare;
+    if(!Int32.TryParse(spareCount,out spare)||spare<0||spare>10000)throw new FormatException("每行备料应为 0－10000 的整数。");
+    var source=bomPath==""&&!manuallyMappedText?BomParser.ParseText(bomInput.Text):bomCache;
     if(source==null||source.Count==0)throw new FormatException("没有可对账的物料，检查 BOM 表头和内容。");
     var parts=store.ListParts();
+    foreach(var row in source)row.ExtraQuantity=row.DoNotPlace?0:spare;
     result=BuildPlan(source,builds,parts);
     consumed=false;
     release=Allocate(result,parts);
@@ -240,17 +251,14 @@ namespace Inventory {
     if(result==null)return;
     var rows=result.Where(r=>Matches(r,1)).Select(r=>new ResultRow{Line=r}).ToList();
     if(rows.Count==0)return;
-    var d=new SaveFileDialog{Filter="CSV 文件 (*.csv)|*.csv",FileName="采购清单.csv",DefaultExt=".csv",AddExtension=true,OverwritePrompt=true};
+    var d=new SaveFileDialog{Filter="CSV 文件 (*.csv)|*.csv|Excel 表格 (*.xlsx)|*.xlsx",FileName="采购清单",DefaultExt=".csv",AddExtension=true,OverwritePrompt=false};
     if(d.ShowDialog(this)!=true)return;
     WriteBuyCsv(d.FileName,rows);Say("采购清单已导出（只含明确缺口）");
   }
   void WriteBuyCsv(string path,List<ResultRow> rows) {
-    if(!string.Equals(Path.GetExtension(path),".csv",StringComparison.OrdinalIgnoreCase))throw new IOException("采购清单只能保存为 .csv。");
-    using(var w=new StreamWriter(path,false,new UTF8Encoding(true))){
-      w.WriteLine("物料,制造商料号,立创料号,封装,规格,位号,需求数量,明确缺口");
-      foreach(var r in rows){var p=r.Line.Bom;w.WriteLine(String.Join(",",new[]{r.Name,p.Mpn,p.Lcsc,p.Package,p.Spec,p.Reference,r.Required,r.Missing}.Select(Csv)));}
-    }
-    Say("已导出 "+rows.Count+" 行明确缺料。");
+    var export=new List<string[]>{new[]{"物料","制造商料号","立创料号","封装","规格","位号","需求数量","明确缺口"}};
+    foreach(var r in rows){var p=r.Line.Bom;export.Add(new[]{r.Name,p.Mpn,p.Lcsc,p.Package,p.Spec,p.Reference,r.Required,r.Missing});}
+    WriteTabularNew(path,export);
   }
   void CopyBuy(){ Clipboard.SetText(BuyList());Say("确定的缺料项已复制；估算、待核对项不计入。"); }
   string ApplyRelease(){ if(consumed||release==null||release.Count==0)throw new InvalidOperationException("没有待确认的精确领料项。");
@@ -261,12 +269,12 @@ namespace Inventory {
     string preview=string.Join("\n",release.Take(10).Select(x=>{var p=store.GetPart(x.PartId);return p.Name+" · "+Locate(p)+"  −"+x.Quantity;}));
     if(release.Count>10)preview+="\n… 另有 "+(release.Count-10)+" 种";
     if(MessageBox.Show(this,"将扣减 "+release.Count+" 条已盘点的精确库存，共 "+release.Sum(x=>x.Quantity)+" 件。\n不足、估算、待核对项不会扣减。\n\n"+preview,"确认本次领料",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-    ApplyRelease();RefreshResults();Say("本次领料已记录；可撤销最近一批。");
+    ApplyRelease();InvalidateForStockChange();RefreshResults();Say("领料已记录；已清除旧的对账结果，请重新检查。");
   }
   void UndoLast(){
     var batch=RecentBatch();if(batch==null)return;
     if(MessageBox.Show(this,"仅在关联库存未再改动时，恢复最近一次领料。","撤销领料",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-    store.Undo(batch);lastBatch=null;InvalidatePlan();Say("库存已恢复，请重新对账。");
+    store.Undo(batch);lastBatch=null;InvalidateForStockChange();RefreshResults();Say("库存已恢复，请重新对账。");
   }
  }
 }

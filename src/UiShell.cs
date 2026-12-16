@@ -118,7 +118,7 @@ namespace Inventory {
   }
   internal static bool FindMatches(Part p,string input) {
    var terms=(input??"").Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
-   var hay=string.Join(" ",p.Name,p.Value,p.ValueNorm,p.Package,p.Spec,p.Category,p.Box,p.Slot,p.Note);
+   var hay=string.Join(" ",p.Name,p.Value,p.ValueNorm,p.Package,p.Spec,p.Category,p.Box,p.Slot,LocLabel(LocKey(p)),p.Id.ToString(CultureInfo.InvariantCulture),p.Note);
    return terms.All(t=> hay.IndexOf(t,StringComparison.OrdinalIgnoreCase)>=0);
   }
   Action<Window,TextBox,DataGrid,Button> finderProbe;

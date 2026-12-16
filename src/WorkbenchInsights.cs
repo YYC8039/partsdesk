@@ -41,7 +41,9 @@ namespace Inventory {
     }
    }
   }
-  UIElement CategoryPanel(List<Part> parts){
+  List<PlanLine> demoPlanCache;
+  UIElement CategoryPanel(List<Part> records){
+   var parts=records.GroupBy(x=>x.CatalogId).Select(g=>g.First()).ToList();
    var panel=new DockPanel();
    Dock(panel,SectionTitle("库存分类统计",null,"分类环按在库记录数，不按件数。"),System.Windows.Controls.Dock.Top);
    Dock(panel,GraphRule(),System.Windows.Controls.Dock.Top);
@@ -90,7 +92,7 @@ namespace Inventory {
    Dock(card,GraphRule(),System.Windows.Controls.Dock.Top);
    var shell=new DockPanel{Margin=Gap(8,6,8,5)};
    bool sample=demo&&result==null&&bomPath.Length==0&&String.IsNullOrWhiteSpace(bomText);
-   var plan=sample?BuildPlan(BomParser.ParseText(DemoBom),1,parts):result;
+   var plan=sample?(demoPlanCache??(demoPlanCache=BuildPlan(BomParser.ParseText(DemoBom),1,parts))):result;
    var button=GAction(plan==null?"导入 BOM":sample?"查看演示配料":"查看配料详情","arrow",delegate{
     if(beforeOpen!=null)beforeOpen();
     ShowPage("bom");
@@ -204,9 +206,9 @@ namespace Inventory {
    return Card(panel,new Thickness(0));
   }
   void DrawHistoryPage(){
-   var work=Work("领料历史","领料流水","只显示本应用确认的领料。撤销后的记录保留，不会伪造入库、采购或项目记录。",
+   var work=Work("操作历史","库存流水","记录入库、出库、退料、转移、盘点调整及归档。旧版没有记录过的操作不会补造。",
     GAction("打开 BOM","doc",delegate{ShowPage("bom");}));
-   work.Children.Add(RecentFeed(true));
+   work.Children.Add(MovementFeed(true));
   }
   void SeedGraphiteFeed(){
    var data=store.ListParts();

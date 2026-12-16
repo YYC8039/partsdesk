@@ -1,0 +1,4 @@
+Value,Package,Qty,Designator,Spec,MPN
+10k,0603,2,"R1,R2",1% 0.1W,
+100nF,0603,1,C1,50V X7R,
+Demo MCU,QFN-32,1,U1,,DEMO-MCU-001

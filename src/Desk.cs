@@ -19,51 +19,39 @@ using Microsoft.Win32;
 namespace Inventory {
   internal static class Program {
     [STAThread] public static int Main(string[] args) {
-      string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PartsDeskGraphitePreview");
-      bool demo = (args.Length==1&&args[0]=="--demo") || (args.Length==0&&Path.GetFileNameWithoutExtension(Assembly.GetExecutingAssembly().Location).EndsWith("-石墨预览",StringComparison.OrdinalIgnoreCase));
-      bool verify = (args.Length == 2 || args.Length == 4) && args[0] == "--verify";
-      bool migrate = args.Length == 2 && args[0] == "--import-legacy";
-      if (args.Length > 0 && !demo && !verify && !migrate) {
-        MessageBox.Show("用法：PartsDesk.exe [--demo | --import-legacy parts.db]","拾件");
-        return 2;
-      }
-      string proof = verify ? Path.GetFullPath(args[1]) : null;
+      Startup option=null;
       System.Threading.Mutex singleton=null;
-      try {
-        if (verify) Directory.CreateDirectory(proof);
-        string db = verify ? Path.Combine(proof,"synthetic-test.db") : Path.Combine(home, demo ? "demo.db" : "parts.db");
-        if(!verify) {
-          var lockName="Local\\PartsDeskGraphitePreview-"+(demo?"Demo":"Inventory")+"-1";
-          singleton=new System.Threading.Mutex(false,lockName);
+      try{
+        option=Startup.Open(args);
+        if(!option.VerifyDemo&&!option.VerifyClean){
+          singleton=new System.Threading.Mutex(false,option.LockName());
           bool locked;
-          try { locked=singleton.WaitOne(0); } catch(System.Threading.AbandonedMutexException) { locked=true; }
-          if(!locked) { MessageBox.Show("拾件已打开，请在任务栏切回。","拾件"); return 3; }
+          try{locked=singleton.WaitOne(0);}catch(System.Threading.AbandonedMutexException){locked=true;}
+          if(!locked){MessageBox.Show("这个库存窗口已打开，请从任务栏切回。","拾件");return 3;}
         }
-        if (verify && File.Exists(db)) throw new InvalidOperationException("测试目录已有数据库，请使用新目录。");
-        Directory.CreateDirectory(Path.GetDirectoryName(db));
-        var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+        var app=new Application {ShutdownMode=ShutdownMode.OnMainWindowClose};
         Desk.SetTheme(true);
-        var window = new Desk(db,demo||verify);
-        if(verify && args.Length==4) { window.Width=int.Parse(args[2],CultureInfo.InvariantCulture);window.Height=int.Parse(args[3],CultureInfo.InvariantCulture); }
-        if(migrate) {
-          try { window.CopyLegacy(args[1]); }
-          finally { window.Close(); }
+        var window=new Desk(option.Database,option.Demo);
+        if(option.VerifyDemo&&args.Length==4){
+          window.Width=int.Parse(args[2],CultureInfo.InvariantCulture);
+          window.Height=int.Parse(args[3],CultureInfo.InvariantCulture);
+        }
+        if(option.Import!=null){
+          try{window.CopyLegacy(option.Import);}finally{window.Close();}
           return 0;
         }
-        if (verify) window.ContentRendered += delegate {
-          window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate {
-            try { window.Verify(proof); app.Shutdown(0); }
-            catch(Exception e) { File.WriteAllText(Path.Combine(proof,"verification-failed.txt"),e.ToString()); app.Shutdown(1); }
+        if(option.VerifyDemo||option.VerifyClean)window.ContentRendered+=delegate{
+          window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{
+            try{if(option.VerifyClean)window.VerifyClean(option.Proof);else window.Verify(option.Proof);app.Shutdown(0);}
+            catch(Exception error){File.WriteAllText(Path.Combine(option.Proof,"verification-failed.txt"),error.ToString());app.Shutdown(1);}
           }));
         };
         return app.Run(window);
-      } catch(Exception e) {
-        if(verify && Directory.Exists(proof)) File.WriteAllText(Path.Combine(proof,"verification-failed.txt"),e.ToString());
-        else MessageBox.Show("没有改动旧数据库。\n\n"+e.Message,"拾件 · 启动失败",MessageBoxButton.OK,MessageBoxImage.Error);
+      }catch(Exception error){
+        if(option!=null&&option.Proof!=null)File.WriteAllText(Path.Combine(option.Proof,"verification-failed.txt"),error.ToString());
+        else if(!Startup.VerificationRequest(args))MessageBox.Show(error.Message,"拾件 · 未能启动",MessageBoxButton.OK,MessageBoxImage.Error);
         return 1;
-      } finally {
-        if(singleton!=null) singleton.Dispose();
-      }
+      }finally{if(singleton!=null)singleton.Dispose();}
     }
   }
 
@@ -117,6 +105,11 @@ namespace Inventory {
     }
     void Say(string message) {
       footer.Text=message+(demo?"   ·   演示数据":"   ·   本地保存");
+    }
+    // Cached BOM results describe the last observed inventory revision.
+    // Never show or export them as current after a different inventory mutation.
+    void InvalidateForStockChange(){
+      result=null;release=null;consumed=false;reviewedRows.Clear();demoPlanCache=null;
     }
     Border Card(UIElement child, Thickness? padding=null) {
       return new Border{Background=C("#FFFFFF"),BorderBrush=line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(9),Padding=padding??new Thickness(17),Child=child,ClipToBounds=true};

@@ -21,7 +21,7 @@ class Tests {
  s.Execute("INSERT INTO alias(part_id,field,pattern) VALUES(?,?,?)",a,"name","test");
  s.Backup(copy);}
  InventoryStore.Migrate(copy,dest);
- using(var d=new InventoryStore(dest)){Assert(d.ListParts().Count==2);Assert(d.Query("SELECT * FROM alias").Count==1);Assert(d.Query("SELECT * FROM oplog").Count==3);}
+ using(var d=new InventoryStore(dest)){Assert(d.ListParts().Count==2);Assert(d.Query("SELECT * FROM alias").Count==1);Assert(d.Query("SELECT * FROM oplog WHERE action='rewrite_deduct'").Count==3);Assert(d.Query("SELECT * FROM oplog WHERE action IN ('archive','unarchive')").Count==2);}
  try{InventoryStore.Migrate(copy,dest);throw new Exception("Migration replaced destination");}catch(IOException){}
  Console.WriteLine("Inventory data tests passed: UTF8, CRUD/archive, batch atomicity, undo safety, backup/migration, alias/history preservation, no overwrite.");}
 }

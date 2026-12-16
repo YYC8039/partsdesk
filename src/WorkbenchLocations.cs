@@ -20,6 +20,11 @@ namespace Inventory {
    if(key.Item1.Length==0)return key.Item2.Length==0?"未记位置":key.Item2;
    return key.Item2.Length==0?key.Item1:key.Item1+"-"+key.Item2;
   }
+  static string LocShort(Tuple<string,string> key) {
+   var split=key.Item1.Split(new[]{'/','／','\\'},StringSplitOptions.RemoveEmptyEntries);
+   var tail=split.Length==0?key.Item1:split[split.Length-1].Trim();
+   return LocLabel(Tuple.Create(tail,key.Item2));
+  }
   static List<IGrouping<Tuple<string,string>,Part>> Locations(IEnumerable<Part> list){
    return list.Where(HasLocation).GroupBy(LocKey).OrderBy(g=>g.Key.Item1.Length==0?1:0).ThenBy(g=>g.Key.Item1,StringComparer.OrdinalIgnoreCase)
     .ThenBy(g=>g.Key.Item2,StringComparer.OrdinalIgnoreCase).ToList();
@@ -48,6 +53,7 @@ namespace Inventory {
    var rootBox=new TreeViewItem{Header=GlyphLabel("box","本地库存",ink,11.5,true),IsExpanded=true};
    tree.Items.Add(rootBox);
    var nodeMap=new Dictionary<Tuple<string,string>,TreeViewItem>();
+   var folderNodes=new Dictionary<string,TreeViewItem>(StringComparer.Ordinal);
    Action populate=null;
    Action<Tuple<string,string>> set=key=>{
     if(key==null)return;
@@ -55,7 +61,7 @@ namespace Inventory {
     selectedDrawer=key;
     TreeViewItem node;if(nodeMap.TryGetValue(key,out node)){
      var parent=node.Parent as TreeViewItem;
-     if(parent!=null)parent.IsExpanded=true;
+     for(var folder=parent;folder!=null;folder=folder.Parent as TreeViewItem)folder.IsExpanded=true;
      if(!node.IsSelected)node.IsSelected=true;
     }
     if(change||detail.Content==null)populate();
@@ -63,14 +69,26 @@ namespace Inventory {
    var boxes=all.GroupBy(g=>g.Key.Item1).ToList();
    foreach(var box in boxes){
     var first=box.First().Key;
-    var groupItem=new TreeViewItem{Header=GlyphLabel("folder",BoxLabel(box.Key),Accent,11.5,true),
-       IsExpanded=selectedDrawer!=null&&selectedDrawer.Item1==box.Key};
-    groupItem.Selected+=delegate(object sender,RoutedEventArgs e){if(e.OriginalSource==groupItem)set(first);};
+    var path=BoxLabel(box.Key).Split(new[]{'/','／','\\'},StringSplitOptions.RemoveEmptyEntries).Select(x=>x.Trim()).Where(x=>x.Length>0).ToArray();
+    if(path.Length==0)path=new[]{BoxLabel(box.Key)};
+    TreeViewItem groupItem=rootBox;
+    string prefix="";
+    foreach(string segment in path) {
+     prefix+=segment.Length+":"+segment;
+     TreeViewItem node;
+     if(!folderNodes.TryGetValue(prefix,out node)) {
+       node=new TreeViewItem{Header=GlyphLabel("folder",segment,Accent,11.5,true)};
+       folderNodes[prefix]=node;groupItem.Items.Add(node);
+     }
+     if(selectedDrawer!=null&&selectedDrawer.Item1==box.Key)node.IsExpanded=true;
+     groupItem=node;
+    }
+    var destinationNode=groupItem;
+    destinationNode.Selected+=delegate(object sender,RoutedEventArgs e){if(e.OriginalSource==destinationNode)set(first);};
     foreach(var slot in box){
-     var key=slot.Key;var leaf=new TreeViewItem{Header=GlyphLabel("tag",LocLabel(key),ink,11),ToolTip=slot.Count()+" 条库存"};
+     var key=slot.Key;var leaf=new TreeViewItem{Header=GlyphLabel("tag",key.Item2.Length==0?"无具体格号":key.Item2,ink,11),ToolTip=LocLabel(key)+" · "+slot.Count()+" 条库存"};
      leaf.Selected+=delegate(object sender,RoutedEventArgs e){if(e.OriginalSource==leaf)set(key);};nodeMap[key]=leaf;groupItem.Items.Add(leaf);
     }
-    rootBox.Items.Add(groupItem);
    }
    var missing=parts.Count(p=>!HasLocation(p));
    if(missing>0)rootBox.Items.Add(new TreeViewItem{Header=Txt("未记位置  "+missing,11,muted),Focusable=false});
@@ -103,7 +121,7 @@ namespace Inventory {
     var drawers=new UniformGrid{Columns=columns,VerticalAlignment=VerticalAlignment.Top,Margin=Gap(5,0,3,1)};
     foreach(var position in slots){
      var bin=position.Key;bool active=key.Equals(bin);
-     var drawer=Btn(LocLabel(bin),delegate{set(bin);});var tag=OneLine(LocLabel(bin),11.5,active?Accent:ink,true);
+     var drawer=Btn(LocShort(bin),delegate{set(bin);});var tag=OneLine(LocShort(bin),11.5,active?Accent:ink,true);
      tag.HorizontalAlignment=HorizontalAlignment.Center;
      var slotStyle=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
      var tagface=new Border{Child=tag,Padding=Gap(6,2,6,2),CornerRadius=new CornerRadius(3),BorderThickness=new Thickness(1),BorderBrush=active?Graph("#987139","#E6B56D"):line,Background=active?Graph("#211A12","#FCF7EB"):Recess,HorizontalAlignment=HorizontalAlignment.Center};
@@ -129,8 +147,9 @@ namespace Inventory {
     dashboardViewBox=dest;dest.MinHeight=27;dest.Padding=Gap(4,2,4,2);dest.Margin=Gap(0,4,0,0);
     Dock(notes,dest,System.Windows.Controls.Dock.Bottom);
     var info=new StackPanel();
-    info.Children.Add(OneLine(LocLabel(key),18,ink,true));
-    var count=OneLine("库存 "+records.Count+" 种 · 精确 "+PieceCount(records)+" 件",10.7,muted);count.Margin=Gap(0,4,0,3);info.Children.Add(count);
+    info.Children.Add(OneLine(LocShort(key),18,ink,true));
+    var path=Txt(LocLabel(key),10,muted);path.ToolTip=LocLabel(key);info.Children.Add(path);
+    var count=OneLine("库存 "+records.Select(x=>x.CatalogId).Distinct().Count()+" 种 · 精确 "+PieceCount(records)+" 件",10.7,muted);count.Margin=Gap(0,4,0,3);info.Children.Add(count);
     var start=OneLine("主要存放",9.6,Cyan,true);start.Margin=Gap(0,6,0,0);info.Children.Add(start);
     var specimen=records.Take(full?6:3).ToArray();
     foreach(var p in specimen){
