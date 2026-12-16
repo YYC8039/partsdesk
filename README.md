@@ -22,9 +22,9 @@
 
 ## Beta 便携包与数据
 
-若候选版发布，从 Releases 下载并完整解压 PartsDesk-0.1.0-beta-windows-x64.zip，双击 PartsDesk.exe。保留 EXE 旁的 PartsDesk.portable 标记。普通库存存于 Data/parts.db，带 --demo 启动使用独立的 Data/demo.db。未打包的源码构建默认使用 %LOCALAPPDATA%\PartsDeskWorkbench；显式 --data-dir 优先，适合指定独立测试目录。换电脑或升级前先做手工快照，不要覆盖现用 Data。
+从 [GitHub Releases](https://github.com/YYC8039/partsdesk/releases/tag/v0.1.0-beta) 下载并完整解压 PartsDesk-0.1.0-beta-windows-x64.zip，双击 PartsDesk.exe。保留 EXE 旁的 PartsDesk.portable 标记。普通库存存于 Data/parts.db，带 --demo 启动使用独立的 Data/demo.db。未打包的源码构建默认使用 %LOCALAPPDATA%\PartsDeskWorkbench；显式 --data-dir 优先，适合指定独立测试目录。换电脑或升级前先做手工快照，不要覆盖现用 Data。
 
-Beta 目标为 Windows 11 x64，使用系统 .NET Framework 组件，不是自包含或已签名应用。Windows 10、干净离线环境及多档 DPI 不视为此候选版已验证。
+Beta 目标为 Windows 11 x64，使用系统 .NET Framework 组件，不是自包含或已签名应用。Windows 10、干净离线环境和各档 DPI 的实测范围见发布说明。
 
 普通库非空且应用运行时，每天最多生成一次 SQLite 自动快照，同库目录的 auto-backups 下保留最近 30 份 partsdesk-auto-日期-随机标记.db；手工备份单独保留。
 
@@ -51,7 +51,7 @@ Beta 目标为 Windows 11 x64，使用系统 .NET Framework 组件，不是自�
 
 ## Beta 进度与反馈
 
-这是 v0.1.0-beta 的候选源码。若已发布，Windows 下载入口见 [GitHub Releases](https://github.com/YYC8039/partsdesk/releases)。建议先用演示库试用；反馈请使用合成数据。参见[更新记录](CHANGELOG.md)和[路线图](docs/ROADMAP.md)。
+这是 v0.1.0-beta 预发布版源码。Windows 下载与对应源码入口见 [GitHub Releases](https://github.com/YYC8039/partsdesk/releases)。建议先用演示库试用；反馈请使用合成数据。参见[更新记录](CHANGELOG.md)和[路线图](docs/ROADMAP.md)。
 
 ## 许可证
 

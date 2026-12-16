@@ -22,7 +22,7 @@ Use `--demo` for synthetic data only. Normal startup opens a separate blank inve
 
 ## Portable beta and data
 
-If published, download and fully extract PartsDesk-0.1.0-beta-windows-x64.zip from Releases, then double-click PartsDesk.exe. Keep PartsDesk.portable beside the EXE. Normal stock is stored in Data/parts.db; --demo uses a separate Data/demo.db. Unpackaged source builds default to %LOCALAPPDATA%\PartsDeskWorkbench, and an explicit --data-dir takes priority for an isolated profile. Save a manual snapshot before moving or updating; do not overwrite your working Data folder.
+Download and fully extract PartsDesk-0.1.0-beta-windows-x64.zip from [GitHub Releases](https://github.com/YYC8039/partsdesk/releases/tag/v0.1.0-beta), then double-click PartsDesk.exe. Keep PartsDesk.portable beside the EXE. Normal stock is stored in Data/parts.db; --demo uses a separate Data/demo.db. Unpackaged source builds default to %LOCALAPPDATA%\PartsDeskWorkbench, and an explicit --data-dir takes priority for an isolated profile. Save a manual snapshot before moving or updating; do not overwrite your working Data folder.
 
 The beta targets Windows 11 x64 and uses system .NET Framework components. It is unsigned and not self-contained. Windows 10, clean offline setups and a range of DPI settings are not confirmed for this candidate.
 
@@ -49,7 +49,7 @@ The [test notes](docs/TESTING.md) distinguish the Windows desktop checks from th
 
 ## Beta status and feedback
 
-This is the v0.1.0-beta source candidate. If a Windows download is published, find it under [GitHub Releases](https://github.com/YYC8039/partsdesk/releases). Start with the demo; use synthetic data in reports. See the [changelog](CHANGELOG.md) and [roadmap](docs/ROADMAP.md).
+This is the v0.1.0-beta pre-release source. Find the Windows download and matching source under [GitHub Releases](https://github.com/YYC8039/partsdesk/releases). Start with the demo; use synthetic data in reports. See the [changelog](CHANGELOG.md) and [roadmap](docs/ROADMAP.md).
 
 ## License
 
