@@ -6,7 +6,7 @@ A native offline Windows workbench for receiving and finding PCB components, che
 
 ![PartsDesk Beta running on Windows with synthetic demo inventory](docs/screenshots/workbench.png)
 
-[Compact window screenshot](docs/screenshots/workbench-narrow.png) · [Quick workflow GIF](docs/screenshots/quick-start.gif)
+[Compact window screenshot](docs/screenshots/workbench-narrow.png) · [Workflow screenshots (GIF)](docs/screenshots/quick-start.gif)
 
 ## Run
 

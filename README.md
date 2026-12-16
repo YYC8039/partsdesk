@@ -6,7 +6,7 @@
 
 ![拾件 Beta 在 Windows 实际运行，画面为合成演示数据](docs/screenshots/workbench.png)
 
-[窄窗口实拍](docs/screenshots/workbench-narrow.png) · [快速操作演示 GIF](docs/screenshots/quick-start.gif)
+[窄窗口实拍](docs/screenshots/workbench-narrow.png) · [操作流程图解（GIF）](docs/screenshots/quick-start.gif)
 
 ## 启动
 
