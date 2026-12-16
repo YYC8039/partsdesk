@@ -181,6 +181,12 @@ namespace Inventory {
     var source=bomPath==""?BomParser.ParseText(bomInput.Text):bomCache;
     if(source==null||source.Count==0)throw new FormatException("没有可对账的物料，检查 BOM 表头和内容。");
     var parts=store.ListParts();
+    result=BuildPlan(source,builds,parts);
+    consumed=false;
+    release=Allocate(result,parts);
+    RefreshResults();if(importExpander!=null)importExpander.IsExpanded=false;Say("对账完成，库存未改动");
+  }
+  List<PlanLine> BuildPlan(List<BomLine> source,int builds,List<Part> parts) {
     var ids=store.Query("SELECT part_id,field,pattern FROM alias").ToLookup(x=>Convert.ToInt64(x["part_id"]));
     var stocks=parts.Select(p=>ConvertStock(p,ids[p.Id].Select(x=>{
       var field=Convert.ToString(x["field"]).Trim().ToUpperInvariant();
@@ -189,10 +195,7 @@ namespace Inventory {
       if(Vendor.IsMatch(pattern)&&Vendor.Match(pattern).Value==pattern)return "LCSC:"+pattern;
       return "";
     }).Where(x=>x!=""))).ToList();
-    result=BomMatcher.Plan(source,stocks,builds);
-    consumed=false;
-    release=Allocate(result,parts);
-    RefreshResults();if(importExpander!=null)importExpander.IsExpanded=false;Say("对账完成，库存未改动");
+    return BomMatcher.Plan(source,stocks,builds);
   }
   List<StockChange> Allocate(List<PlanLine> plan,IEnumerable<Part> all) {
     var lookup=all.ToDictionary(p=>p.Id);
@@ -257,12 +260,12 @@ namespace Inventory {
     if(release==null||release.Count==0)return;
     string preview=string.Join("\n",release.Take(10).Select(x=>{var p=store.GetPart(x.PartId);return p.Name+" · "+Locate(p)+"  −"+x.Quantity;}));
     if(release.Count>10)preview+="\n… 另有 "+(release.Count-10)+" 种";
-    if(MessageBox.Show(this,"将扣减 "+release.Count+" 条已盘点的精确库存，共 "+release.Sum(x=>x.Quantity)+" 件。\n不足、估算、待核对项不会扣减。\n\n"+preview,"确认本次领料",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+    if(MessageBox.Show(this,"将扣减 "+release.Count+" 条已盘点的精确库存，共 "+release.Sum(x=>x.Quantity)+" 件。\n不足、估算、待核对项不会扣减。\n\n"+preview,"确认本次领料",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
     ApplyRelease();RefreshResults();Say("本次领料已记录；可撤销最近一批。");
   }
   void UndoLast(){
     var batch=RecentBatch();if(batch==null)return;
-    if(MessageBox.Show(this,"仅在关联库存未再改动时，恢复最近一次领料。","撤销领料",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+    if(MessageBox.Show(this,"仅在关联库存未再改动时，恢复最近一次领料。","撤销领料",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
     store.Undo(batch);lastBatch=null;InvalidatePlan();Say("库存已恢复，请重新对账。");
   }
  }

@@ -13,28 +13,86 @@ using System.Windows.Media;
 namespace Inventory {
  internal sealed partial class Desk {
   static bool Dark;
-  bool compact, shortWindow;
+  bool compact, shortWindow, dashboardWide;
   static readonly Dictionary<string,string> Map=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase) {
-   {"#172B2D","#E8F2EE"},{"#536B6C","#A7BFBA"},{"#DCE7E3","#304A49"},{"#F3F7F4","#122426"},
-   {"#FFFFFF","#1B3032"},{"#146052","#8AD7B9"},{"#815022","#F3BE80"},{"#EAF2EE","#233B3A"},
-   {"#163335","#132829"},{"#162F30","#132829"},{"#294B47","#294740"},{"#42675F","#477264"},
-   {"#DDEDE6","#304B45"},{"#123E36","#E2F9EC"},{"#CFDEDA","#48625F"},{"#ECF1EF","#283E3F"},
-   {"#45605C","#B6CEC6"},{"#E8F3EC","#274139"},{"#9C393A","#F2AAA5"},{"#A7DBBC","#A7DBBC"},
-   {"#E1F3E9","#263E37"},{"#815922","#EABD85"},{"#F7F2E8","#3D362A"},{"#FCEDEA","#452B2C"},
-   {"#F5F8F6","#203535"},{"#DBEFE7","#2A4039"},{"#F5FAF7","#223837"},{"#E7EEEA","#354B48"}
+   {"#172B2D","#EEF1F6"},
+   {"#536B6C","#AEB7C8"},
+   {"#DCE7E3","#2B3340"},
+   {"#F3F7F4","#11151D"},
+   {"#FFFFFF","#181E27"},
+   {"#146052","#67DEAA"},
+   {"#815022","#F7BF75"},
+   {"#EAF2EE","#202734"},
+   {"#163335","#171C25"},
+   {"#162F30","#151A23"},
+   {"#294B47","#3B2B1B"},
+   {"#42675F","#664726"},
+   {"#DDEDE6","#293748"},
+   {"#123E36","#F1F4FC"},
+   {"#CFDEDA","#394353"},
+   {"#ECF1EF","#252D3A"},
+   {"#45605C","#AFB8CA"},
+   {"#E8F3EC","#213343"},
+   {"#9C393A","#FF8B92"},
+   {"#C5D9D6","#DBE2EF"},
+   {"#E0F9ED","#FFBE60"},
+   {"#13644F","#F5AA42"},
+   {"#FAFDFB","#1B222D"},
+   {"#E1F3E9","#203A35"},
+   {"#815922","#EFC078"},
+   {"#F7F2E8","#393022"},
+   {"#FCEDEA","#3D2831"},
+   {"#F5F8F6","#1C2531"},
+   {"#DBEFE7","#223A34"},
+   {"#F5FAF7","#202937"},
+   {"#E7EEEA","#344154"},
+   {"#299581","#FFB64C"},
+   {"#258572","#D99D52"},
+   {"#A7DBBC","#FFC062"},
+   {"#E1EEF5","#243444"},
+   {"#2591A7","#65C8E8"},
+   {"#D8E0EA","#405069"},
+   {"#F9FAFC","#121822"},
+   {"#DFE6F0","#252C39"},
+   {"#A65F15","#FFB64C"},
+   {"#FDF9EF","#1A1C22"}
+  };
+  static readonly Dictionary<string,string> LightMap=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase) {
+   {"#172B2D","#182536"},
+   {"#536B6C","#596A82"},
+   {"#DCE7E3","#DCE3EE"},
+   {"#F3F7F4","#F3F5F9"},
+   {"#EAF2EE","#EDF1F7"},
+   {"#163335","#EAF0F8"},
+   {"#162F30","#EAF0F8"},
+   {"#294B47","#F9E9CA"},
+   {"#42675F","#E9C791"},
+   {"#DDEDE6","#E0EAF8"},
+   {"#123E36","#132638"},
+   {"#CFDEDA","#CDD6E4"},
+   {"#ECF1EF","#EAF0F7"},
+   {"#45605C","#52647B"},
+   {"#E8F3EC","#EAF2F9"},
+   {"#DBEFE7","#E8F4ED"},
+   {"#E1EEF5","#EAF2FB"},
+   {"#258572","#9B6828"},
+   {"#299581","#9B6828"},
+   {"#F5F8F6","#F2F5FA"},
+   {"#F5FAF7","#F3F6FC"},
+   {"#F9FAFC","#F8FAFD"},
+   {"#D8E0EA","#CBD5E2"},
+   {"#DFE6F0","#E9EFF7"}
   };
   static string Palette(string hex) {
    string value;
-   return Dark && Map.TryGetValue(hex,out value)?value:hex;
+   return (Dark?Map:LightMap).TryGetValue(hex,out value)?value:hex;
   }
   internal static void SetTheme(bool dark) {
    Dark=dark;
    using(var res=Assembly.GetExecutingAssembly().GetManifestResourceStream("PartsDesk.Theme"))
    using(var read=new StreamReader(res)) {
     var x=read.ReadToEnd();
-    if(dark) {
-     x=System.Text.RegularExpressions.Regex.Replace(x,@"#[0-9a-fA-F]{6}(?![0-9a-fA-F])",m=>Palette(m.Value));
-    }
+    x=System.Text.RegularExpressions.Regex.Replace(x,@"#[0-9a-fA-F]{6}(?![0-9a-fA-F])",m=>Palette(m.Value));
     var resources=(ResourceDictionary)XamlReader.Parse(x);
     var list=Application.Current.Resources.MergedDictionaries;
     list.Clear();list.Add(resources);
@@ -47,25 +105,16 @@ namespace Inventory {
   void ToggleTheme() {
    SetTheme(!Dark);ResetPaint();ShowPage(page);Say(Dark?"已切换深色模式":"已切换浅色模式");
   }
-  double PageInset {get{return compact?14:28;}}
+  double PageInset {get{return compact?12:18;}}
   void Adapt() {
-   var narrow=(ActualWidth>0&&ActualWidth<1120)||(ActualHeight>0&&ActualHeight<650);
+   var narrow=(ActualWidth>0&&ActualWidth<1120)||(ActualHeight>0&&ActualHeight<645);
+   var wideNow=ActualWidth>=1190&&ActualHeight>=700;
    var shortNow=ActualHeight>0&&ActualHeight<505;
-   if(compact==narrow&&shortWindow==shortNow)return;
-   compact=narrow;shortWindow=shortNow;
-   root.ColumnDefinitions[0].Width=new GridLength(compact?64:186);
-   side.Padding=compact?new Thickness(8,15,8,9):new Thickness(14,18,14,12);
+   if(compact==narrow&&shortWindow==shortNow&&dashboardWide==wideNow)return;
+   compact=narrow;shortWindow=shortNow;dashboardWide=wideNow;
+   root.ColumnDefinitions[0].Width=new GridLength(compact?57:198);
+   side.Padding=compact?new Thickness(5,11,5,8):new Thickness(9,11,9,10);
    ShowPage(page);
-  }
-  UIElement CommandBar() {
-   var row=new DockPanel{LastChildFill=true,Margin=Gap(PageInset,0,PageInset,0),MinHeight=46};
-   var theme=Btn(Dark?"浅色":"深色",ToggleTheme);theme.ToolTip="切换浅色或深色主题";theme.MinHeight=28;theme.Padding=new Thickness(9,4,9,4);
-   var search=Btn(compact?"⌕  找料":"⌕   查找器件 / 盒位    Ctrl+K",OpenFinder);search.MinHeight=28;search.Padding=new Thickness(10,4,10,4);search.ToolTip="在任意页面查找库存";System.Windows.Automation.AutomationProperties.SetName(search,"全局搜索 Ctrl+K");
-   var buttons=Row(search,theme);buttons.VerticalAlignment=VerticalAlignment.Center;
-   Dock(row,buttons,System.Windows.Controls.Dock.Right);
-   var label=Txt(demo?"工作区  /  演示数据":"工作区  /  本地预览",11,muted,true);
-   row.Children.Add(label);
-   return new Border{Background=C("#FFFFFF"),BorderBrush=line,BorderThickness=Gap(0,0,0,1),Child=row};
   }
   internal static bool FindMatches(Part p,string input) {
    var terms=(input??"").Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
@@ -106,7 +155,7 @@ namespace Inventory {
    };
    if(d.ShowDialog()==true){
     var choice=(StockRow)grid.SelectedItem;
-    stockScope="全部";stockQuery=query.Text;stockSelection=choice.Item.Id;ShowPage("stock");Say("已定位 "+choice.Name);
+    ClearLocationFilter();stockScope="全部";stockQuery=query.Text;stockSelection=choice.Item.Id;ShowPage("stock");Say("已定位 "+choice.Name);
    }
   }
  }

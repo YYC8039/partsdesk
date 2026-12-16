@@ -29,7 +29,7 @@ namespace Inventory {
    Dock(shell,actions,System.Windows.Controls.Dock.Bottom);
    shell.Children.Add(Card(new ScrollViewer{Content=text,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},Gap(10,10,10,10)));
    d.Content=shell;if(reviewProbe!=null)d.ContentRendered+=delegate{d.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(delegate{reviewProbe(d,acknowledge,candidates);}));};d.ShowDialog();
-   if(jump>0){var p=store.GetPart(jump);stockQuery=p.Name;stockScope="全部";stockSelection=p.Id;ShowPage("stock");Say("已定位候选："+p.Name);}
+   if(jump>0){ClearLocationFilter();var p=store.GetPart(jump);stockQuery=p.Name;stockScope="全部";stockSelection=p.Id;ShowPage("stock");Say("已定位候选："+p.Name);}
   }
  }
 }

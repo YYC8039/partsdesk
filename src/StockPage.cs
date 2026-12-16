@@ -30,6 +30,12 @@ namespace Inventory {
   void DrawInventory() {
     var work=Work("库存工作台","库存与位置","按料号、值或盒位找料。只有已核对的精确库存可确认领用。",
       Row(Btn("批量入库",Bulk),Btn("＋ 新增元器件",delegate {Edit(null);},true)));
+    if(stockLocation!=null) {
+      var row=new DockPanel{Margin=Gap(0,0,0,7)};
+      var reset=GAction("清除盒位筛选","close",delegate{ClearLocationFilter();ShowPage("stock");});
+      Dock(row,reset,System.Windows.Controls.Dock.Right);row.Children.Add(Txt("仅查看  "+LocLabel(stockLocation),12,Cyan,true));
+      Dock(work,Card(row,Gap(8,3,6,3)),System.Windows.Controls.Dock.Top);
+    }
     var parts=store.ListParts(true);
     var active=parts.Where(p=>!p.Archived).ToList();
     if(!shortWindow)Dock(work,StatGrid(Stat("在库品种",active.Count.ToString(),"按料号或规格记录"),
@@ -48,7 +54,8 @@ namespace Inventory {
     var prompt=Txt("搜索料号、值、封装或盒位  /  Ctrl+F",12,muted);prompt.Margin=Gap(11,0,0,0);prompt.IsHitTestVisible=false;searchFrame.Children.Add(prompt);
     controls.Children.Add(searchFrame);Dock(list,controls,System.Windows.Controls.Dock.Top);
     var count=Txt("",11,muted);count.Margin=Gap(10,5,7,5);var low=new DockPanel{Margin=Gap(0,0,0,1)};Dock(list,low,System.Windows.Controls.Dock.Bottom);
-    var table=Table("元器件|Name|2.2*","值 / 型号|Value|1.2*","封装|Package|.85*","库存|Qty|.8*|strong","盒位|Location|1*","盘点|Fresh|.75*");
+    stockViewTable=Table("元器件|Name|2.2*","值 / 型号|Value|1.2*","封装|Package|.85*","库存|Qty|.8*|strong","盒位|Location|1*","盘点|Fresh|.75*");
+    var table=stockViewTable;
     var peek=Btn("详情",delegate{var s=table.SelectedItem as StockRow;if(s!=null)NarrowDetail(s.Item);});peek.MinHeight=29;peek.Margin=Gap(0,3,4,3);peek.Padding=Gap(9,2,9,2);
     var copy=Btn("复制位置",delegate{var s=table.SelectedItem as StockRow;if(s!=null){Clipboard.SetText(s.Location);Say("位置已复制："+s.Location);}});copy.MinHeight=29;copy.Margin=Gap(0,3,8,3);copy.Padding=Gap(9,2,9,2);
     Dock(low,copy,System.Windows.Controls.Dock.Right);if(compact)Dock(low,peek,System.Windows.Controls.Dock.Right);low.Children.Add(count);
@@ -71,6 +78,7 @@ namespace Inventory {
 
       var filtered=parts.Where(p=>(stockScope=="已归档"?p.Archived:!p.Archived)
         && (stockScope!="低库存"||IsLow(p)) && (stockScope!="待盘点"||IsStale(p))
+        && (stockLocation==null || LocKey(p).Equals(stockLocation))
         && FindMatches(p,stockQuery))
         .Select(p=>new StockRow{Item=p}).ToList();
       var previous=table.SelectedItem as StockRow;

@@ -108,6 +108,30 @@ namespace Inventory {
   internal void Verify(string directory) {
     Action<bool,string> test=(ok,name)=>{if(!ok)throw new InvalidOperationException("Check failed: "+name);};
     test(store.ListParts().Count==13,"synthetic startup count");
+    test(Dark&&page=="workbench","default dark workbench entry");
+    ShowPage("workbench");UpdateLayout();
+    test(dashboardTable.Items.Count==13&&dashboardBulkAction.IsVisible,"workbench inventory and intake entry");
+    if(dashboardContainsRail)test(dashboardRingSum==13&&dashboardBomAction.IsVisible&&dashboardContainsLocation,"data-backed category ring, BOM and locations");
+    Snapshot(Path.Combine(directory,"graphite-workbench.png"));
+    dashboardFilter.SelectedIndex=dashboardFilter.Items.IndexOf("电阻");
+    test(dashboardTable.Items.Count==3&&dashboardTable.Items.Cast<DeskPart>().All(r=>r.Cat=="电阻"),"dashboard category filters actual rows");
+    dashboardFilter.SelectedIndex=0;
+    var feed=ReadIssueFeed(4);
+    test(feed.Count==2&&feed[0].Undone&&!feed[1].Undone&&feed[1].Amount.StartsWith("4"),"activity includes only recorded deduction batches and authentic undo state");
+    ShowPage("location");UpdateLayout();
+    test(locationTree.Items.Count>0&&drawerButtons.Keys.Any(k=>k.Item1=="A"&&k.Item2=="05"),"location tree and drawers reflect actual box and slot");
+    var targetDrawer=drawerButtons.Keys.Single(k=>k.Item1=="A"&&k.Item2=="05");
+    drawerButtons[targetDrawer].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    test(selectedDrawer.Equals(targetDrawer),"drawer selection navigates location details");
+    Snapshot(Path.Combine(directory,"graphite-location.png"));
+    dashboardViewBox.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    test(page=="stock"&&stockViewTable.Items.Count==1&&((StockRow)stockViewTable.Items[0]).Item.Value=="10uF","location action filters exact pair");
+    ClearLocationFilter();
+    if(dashboardWide){
+      ShowPage("workbench");dashboardBomAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+      test(page=="bom"&&result!=null&&result.Count==7,"workbench BOM CTA opens real preview workflow");
+      bomInput.Clear();InvalidatePlan();bomText="";
+    }
     ShowPage("stock");searchBox.Text="SS34";test(stockQuery=="SS34","inventory search entry");searchBox.Clear();stockSelection=0;ShowPage("stock");
     Snapshot(Path.Combine(directory,"inventory.png"));
     ShowPage("bom");UpdateLayout();
@@ -137,7 +161,14 @@ namespace Inventory {
     if(reviewError!=null)throw reviewError;
     test(reviewedRows.Contains(found.Line)&&store.ListParts().Count==13,"manual review stays isolated and does not deduct");
     var chosen=release.Select(x=>new{Id=x.PartId,Before=x.ExpectedBalance,Qty=x.Quantity}).ToList();
+    var handle=new System.Windows.Interop.WindowInteropHelper(this).Handle;
+    int feedBefore=ReadIssueFeed(20).Count;
+    NativeConfirmationProbe.EnterChoosesNo(handle,"确认本次领料",delegate{releaseButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));});
+    test(!consumed&&ReadIssueFeed(20).Count==feedBefore&&chosen.All(x=>store.GetPart(x.Id).QtyExact==x.Before),"actual default Enter never deducts stock");
     string batch=ApplyRelease();test(chosen.All(x=>store.GetPart(x.Id).QtyExact==x.Before-x.Qty),"transactional issue");
+    lastBatch=batch;RefreshResults();
+    NativeConfirmationProbe.EnterChoosesNo(handle,"撤销领料",delegate{undoButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));});
+    test(chosen.All(x=>store.GetPart(x.Id).QtyExact==x.Before-x.Qty),"actual default Enter never undoes stock");
     store.Undo(batch);lastBatch=null;test(chosen.All(x=>store.GetPart(x.Id).QtyExact==x.Before),"transactional undo");
     var intake=ParseIntake("2.2k,4,A:18,0603\n100nF,9,A:8,0603\ninvalid",true);
     test(intake.Count==3&&intake.Count(r=>r.Part!=null)==1,"bulk preview, skip duplicate, report bad input");
@@ -158,7 +189,7 @@ namespace Inventory {
     if(finderError!=null)throw finderError;
     test(page=="stock"&&store.GetPart(stockSelection).Value=="SS34","global finder selects matching item");
     stockQuery="";stockSelection=0;
-    ShowPage("stock");ToggleTheme();UpdateLayout();Snapshot(Path.Combine(directory,"dark-inventory.png"));ToggleTheme();
+    ShowPage("stock");Snapshot(Path.Combine(directory,"dark-inventory.png"));ToggleTheme();UpdateLayout();Snapshot(Path.Combine(directory,"light-inventory.png"));ToggleTheme();
     var device=PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice;File.WriteAllText(Path.Combine(directory,"viewport.txt"),"Actual native DPI: "+Math.Round(device.M11*96)+", "+Math.Round(device.M22*96)+"; logical window: "+ActualWidth+"x"+ActualHeight+"; compact="+compact+"; system work area "+SystemParameters.WorkArea.Width+"x"+SystemParameters.WorkArea.Height);
     ShowPage("stock");Exception bulkError=null;
     var seedBefore=store.ListParts().Count;int rounds=0;
@@ -174,11 +205,11 @@ fault";
       if(rounds==1){SnapshotElement((FrameworkElement)d.Content,Path.Combine(directory,"bulk.png"));d.Close();}
       else {apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));if(d.IsVisible)throw new InvalidOperationException("Bulk confirmation did not close.");}
     }catch(Exception e){bulkError=e;if(d.IsVisible)d.Close();}};
-    try{Bulk();test(store.ListParts().Count==seedBefore,"cancel writes nothing");Bulk();}
+    try{ShowPage("workbench");dashboardBulkAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));test(store.ListParts().Count==seedBefore,"cancel writes nothing");dashboardBulkAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}
     finally{bulkProbe=null;}
     if(bulkError!=null)throw bulkError;
     test(store.ListParts().Count==seedBefore+1&&store.ListParts().Count(r=>r.Value=="8.2k")==1,"actual bulk confirmation adds only accepted row");
-    File.WriteAllText(Path.Combine(directory,"verification.txt"),"PASS: WPF packaged entry, data bootstrap, stock search, global finder empty and open, 5 BOM states, visible candidate identity and review, purchase CSV serialization, exact-only issue/undo, actual bulk preview/cancel/commit, backup, migration, light/dark and modal WPF captures.");
+    File.WriteAllText(Path.Combine(directory,"verification.txt"),"PASS: default graphite workbench, authentic category and issue history, interactive exact location drill-down, data bootstrap, stock search, global finder empty and open, 5 BOM states, visible candidate identity and review, purchase CSV serialization, default Enter is No for real issue/undo dialogs, exact-only transaction, actual bulk preview/cancel/commit, backup, migration, light/dark and modal WPF captures.");
   }
  }
 }

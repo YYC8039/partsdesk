@@ -19,8 +19,8 @@ using Microsoft.Win32;
 namespace Inventory {
   internal static class Program {
     [STAThread] public static int Main(string[] args) {
-      string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PartsDeskUiPreview");
-      bool demo = (args.Length==1&&args[0]=="--demo") || (args.Length==0&&Path.GetFileNameWithoutExtension(Assembly.GetExecutingAssembly().Location).EndsWith("-UI预览",StringComparison.OrdinalIgnoreCase));
+      string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PartsDeskGraphitePreview");
+      bool demo = (args.Length==1&&args[0]=="--demo") || (args.Length==0&&Path.GetFileNameWithoutExtension(Assembly.GetExecutingAssembly().Location).EndsWith("-石墨预览",StringComparison.OrdinalIgnoreCase));
       bool verify = (args.Length == 2 || args.Length == 4) && args[0] == "--verify";
       bool migrate = args.Length == 2 && args[0] == "--import-legacy";
       if (args.Length > 0 && !demo && !verify && !migrate) {
@@ -33,7 +33,7 @@ namespace Inventory {
         if (verify) Directory.CreateDirectory(proof);
         string db = verify ? Path.Combine(proof,"synthetic-test.db") : Path.Combine(home, demo ? "demo.db" : "parts.db");
         if(!verify) {
-          var lockName="Local\\PartsDeskUiPreview-"+(demo?"Demo":"Inventory")+"-1";
+          var lockName="Local\\PartsDeskGraphitePreview-"+(demo?"Demo":"Inventory")+"-1";
           singleton=new System.Threading.Mutex(false,lockName);
           bool locked;
           try { locked=singleton.WaitOne(0); } catch(System.Threading.AbandonedMutexException) { locked=true; }
@@ -42,7 +42,7 @@ namespace Inventory {
         if (verify && File.Exists(db)) throw new InvalidOperationException("测试目录已有数据库，请使用新目录。");
         Directory.CreateDirectory(Path.GetDirectoryName(db));
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
-        Desk.SetTheme(false);
+        Desk.SetTheme(true);
         var window = new Desk(db,demo||verify);
         if(verify && args.Length==4) { window.Width=int.Parse(args[2],CultureInfo.InvariantCulture);window.Height=int.Parse(args[3],CultureInfo.InvariantCulture); }
         if(migrate) {
@@ -75,25 +75,29 @@ namespace Inventory {
     readonly DockPanel canvas = new DockPanel();
     readonly Border side = new Border();
     TextBlock footer;
-    string page="stock", stockQuery="", stockScope="全部";
+    string page="workbench", stockQuery="", stockScope="全部";
     string lastBatch;
     TextBox searchBox;
     Brush ink=C("#172B2D"), muted=C("#536B6C"), line=C("#DCE7E3"), paper=C("#F3F7F4"), leaf=C("#146052"), amber=C("#815022");
     const string Family="Segoe UI, Microsoft YaHei UI";
     public Desk(string db, bool demo) {
       database=db; this.demo=demo; store=new InventoryStore(db);
-      if(demo && store.ListParts(true).Count==0) Seed();
-      Title=demo?"拾件 · 元器件库存 · 演示":"拾件 · 元器件库存";
-      MinWidth=750; MinHeight=418; Width=Math.Max(MinWidth,Math.Min(1350,SystemParameters.WorkArea.Width-18)); Height=Math.Max(MinHeight,Math.Min(810,SystemParameters.WorkArea.Height-14));
+      if(demo && store.ListParts(true).Count==0){Seed();SeedGraphiteFeed();}
+      Title=demo?"拾件 · 石墨工作台 · 演示":"拾件 · 元器件工作台";
+      MinWidth=750; MinHeight=418; Width=Math.Max(MinWidth,Math.Min(1390,SystemParameters.WorkArea.Width-18)); Height=Math.Max(MinHeight,Math.Min(850,SystemParameters.WorkArea.Height-14));
       WindowStartupLocation=WindowStartupLocation.CenterScreen;
+      System.Windows.Shell.WindowChrome.SetWindowChrome(this,new System.Windows.Shell.WindowChrome {
+        CaptionHeight=46, ResizeBorderThickness=new Thickness(5),GlassFrameThickness=new Thickness(0),
+        CornerRadius=new CornerRadius(0),UseAeroCaptionButtons=false
+      });
       FontFamily=new FontFamily(Family); FontSize=13;
       Background=paper; UseLayoutRounding=true; SnapsToDevicePixels=true;
-      Content=root; root.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(186)});
+      Content=root; root.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(198)});
       root.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
-      side.Background=C("#162F30"); side.Padding=new Thickness(14,18,14,12); root.Children.Add(side);
+      side.Background=C("#162F30"); side.Padding=new Thickness(9,11,9,10); root.Children.Add(side);
       Grid.SetColumn(canvas,1); root.Children.Add(canvas);
       PreviewKeyDown+=Keys; Closed+=delegate { store.Dispose(); };
-      SizeChanged+=delegate{Adapt();}; ShowPage("stock");
+      SizeChanged+=delegate{Adapt();}; StateChanged+=delegate { if(WindowState!=WindowState.Minimized) ShowPage(page,false); }; ShowPage("workbench");
     }
     static SolidColorBrush C(string hex) { var b=new SolidColorBrush((Color)ColorConverter.ConvertFromString(Palette(hex))); b.Freeze(); return b; }
     static Thickness Gap(double a,double b,double c,double d) { return new Thickness(a,b,c,d); }
@@ -115,7 +119,7 @@ namespace Inventory {
       footer.Text=message+(demo?"   ·   演示数据":"   ·   本地保存");
     }
     Border Card(UIElement child, Thickness? padding=null) {
-      return new Border{Background=C("#FFFFFF"),BorderBrush=line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(12),Padding=padding??new Thickness(17),Child=child,ClipToBounds=true};
+      return new Border{Background=C("#FFFFFF"),BorderBrush=line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(9),Padding=padding??new Thickness(17),Child=child,ClipToBounds=true};
     }
     static StackPanel Row(params UIElement[] children) {
       var row=new StackPanel{Orientation=Orientation.Horizontal};
@@ -131,39 +135,24 @@ namespace Inventory {
       if(e.Key==Key.K){e.Handled=true;Guard(OpenFinder);return;}
       if(e.Key==Key.F && page=="stock" && searchBox!=null) {searchBox.Focus(); searchBox.SelectAll();e.Handled=true;}
       if(e.Key==Key.N && page=="stock") {Guard(delegate { Edit(null); });e.Handled=true;}
-      if(e.Key==Key.D1) {ShowPage("stock");e.Handled=true;}
+      if(e.Key==Key.D0) {ShowPage("workbench");e.Handled=true;}
+      if(e.Key==Key.D1) {ClearLocationFilter();ShowPage("stock");e.Handled=true;}
+      if(e.Key==Key.D4) {ShowPage("location");e.Handled=true;}
+      if(e.Key==Key.D5) {ShowPage("history");e.Handled=true;}
       if(e.Key==Key.D2) {ShowPage("bom");e.Handled=true;}
       if(e.Key==Key.D3) {ShowPage("data");e.Handled=true;}
     }
-    void ShowPage(string id) {
-      page=id; canvas.Children.Clear(); DrawNav(); footer=new TextBlock(); Dock(canvas,CommandBar(),System.Windows.Controls.Dock.Top);
-      var message=new Border{Padding=Gap(PageInset,5,PageInset,5),Background=C("#EAF2EE"),Child=footer};
-      footer.Foreground=muted;footer.FontSize=12; Dock(canvas,message,System.Windows.Controls.Dock.Bottom);
+    void ShowPage(string id,bool remember=true) {
+      RememberPage(id,remember); canvas.Children.Clear(); DrawGraphiteNav(); footer=new TextBlock(); Dock(canvas,GraphiteBar(),System.Windows.Controls.Dock.Top);
+      var message=new Border{Padding=Gap(PageInset,3,PageInset,3),Background=C("#EAF2EE"),Child=footer};
+      footer.Foreground=muted;footer.FontSize=11; Dock(canvas,message,System.Windows.Controls.Dock.Bottom);
       Say("就绪");
       if(id=="stock") DrawInventory();
       else if(id=="bom") DrawBom();
+      else if(id=="workbench") DrawWorkbench();
+      else if(id=="location") DrawLocationPage();
+      else if(id=="history") DrawHistoryPage();
       else DrawData();
-    }
-    void DrawNav() {
-      var navigation=new DockPanel();
-      var top=new StackPanel();
-      var logo=Txt("拾",20,C("#173D34"),true); logo.HorizontalAlignment=HorizontalAlignment.Center;
-      var logoBox=new Border{Background=C("#A7DBBC"),CornerRadius=new CornerRadius(10),Width=43,Height=43,Child=logo,Margin=Gap(0,0,11,0)};
-      var branding=new StackPanel(); branding.Children.Add(Txt("拾件",24,Brushes.White,true)); branding.Children.Add(Txt("PARTS DESK",10,C("#A5C4BC"),true));
-      if(compact){logoBox.Width=34;logoBox.Height=34;logoBox.HorizontalAlignment=HorizontalAlignment.Center;logoBox.Margin=Gap(0,0,0,12);top.Children.Add(logoBox);} else top.Children.Add(Row(logoBox,branding));
-      var note=Txt("元器件工作台",12,C("#AAC5BF"));note.Margin=Gap(3,19,0,31);if(!compact)top.Children.Add(note);
-      var label=Txt("工作区",11,C("#A1BFB7"),true);label.Margin=Gap(4,0,0,8);if(!compact)top.Children.Add(label);
-      var names=new[]{new[]{"stock","▤   库存","Ctrl+1"},new[]{"bom","≡   BOM 对账","Ctrl+2"},new[]{"data","◇   数据与备份","Ctrl+3"}};
-      foreach(var nav in names) {
-        var id=nav[0];var b=Btn(compact?(id=="stock"?"库":id=="bom"?"BOM":"备"):nav[1],delegate {ShowPage(id);});
-        b.Style=(Style)FindResource(page==id?"NavOn":"Nav");b.ToolTip=nav[1]+"  "+nav[2];System.Windows.Automation.AutomationProperties.SetName(b,nav[1]);if(compact){b.Padding=Gap(0,6,0,6);b.HorizontalContentAlignment=HorizontalAlignment.Center;}top.Children.Add(b);
-      }
-      Dock(navigation,top,System.Windows.Controls.Dock.Top);
-      var bottom=new StackPanel();
-      bottom.Children.Add(new Border{Height=1,Background=C("#3C5D58"),Margin=Gap(0,0,0,13)});
-      if(!compact)bottom.Children.Add(Txt(demo?"●  演示环境":"●  离线工作区",12,C("#B6E6CD"),true));
-      var foot=Txt("PARTS DESK  /  1.0",10,C("#9FBFB5"));foot.Margin=Gap(0,6,0,0);if(!compact)bottom.Children.Add(foot);
-      Dock(navigation,bottom,System.Windows.Controls.Dock.Bottom);navigation.Children.Add(new Border());side.Child=navigation;
     }
     DockPanel Work(string index,string title,string intro,UIElement right=null) {
       var work=new DockPanel{Margin=Gap(PageInset,compact?10:17,PageInset,compact?8:15)};
