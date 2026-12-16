@@ -18,12 +18,16 @@ function Run-Core($name, [string[]]$modules, [string[]]$refs = @()) {
     if ($LASTEXITCODE -ne 0) { throw "$name failed." }
 }
 $inventory = @('InventoryDomain', 'InventoryStore', 'InventoryMovements', 'Recovery')
-$bom = @('Bom','BomImportMapping')
+$bom = @('Bom','BomImportMapping','TabularFiles')
 Run-Core InventoryTests $inventory
 Run-Core MovementTests $inventory
 Run-Core RecoveryTests $inventory
+Run-Core SafetyInventoryTests $inventory
+Run-Core AutomaticBackupTests ($inventory + @('Startup','AutoBackup'))
 Run-Core BomTests $bom $zipRefs
-Run-Core TabularTests (@('TabularFiles') + $bom) $zipRefs
+Run-Core BomReleaseTests $bom $zipRefs
+Run-Core TabularTests $bom $zipRefs
+Run-Core ImportSafetyTests $bom $zipRefs
 if ($Benchmark) { Run-Core BomScale $bom $zipRefs }
 if ($CoreOnly) { return }
 if ([string]::IsNullOrWhiteSpace($ProofRoot)) { $ProofRoot = Join-Path $base 'out' }

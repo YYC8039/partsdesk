@@ -1,0 +1,22 @@
+拾件 PartsDesk · v0.1.0-beta · Windows x64
+================================================
+
+1. 将整个 ZIP 解压到能写入的普通文件夹，双击 PartsDesk.exe。
+   不要直接从压缩包内运行，也不要删除 PartsDesk.portable。
+2. 首次使用时库存为空。在“库存”新建元件，也可预览后导入 samples 的合成库存。
+3. 到“BOM 对账”打开示例 BOM。先核对不确定匹配与缺口，再确认领料。
+4. 正式库存是同目录 Data\parts.db，显式 --demo 使用单独 Data\demo.db。
+   更新前关闭应用并备份 Data 文件夹；替换程序时保留 Data。
+5. 程序运行时非空库存每天自动备份一次，通常保留最近 30 份，
+   在 Data\auto-backups。当天第一次自动备份以后的改动，请手动备份，
+   或在应用下一天运行时进入下一份自动备份。程序关闭时不运行后台服务。
+6. 程序未签名；仅从项目的 GitHub Release 下载，并与 SHA256SUMS.txt 比对。
+   Windows 可能提示发布者未知。程序离线运行，数据和备份留在本地。
+
+Extract the entire ZIP into a writable folder, then open PartsDesk.exe.
+Keep PartsDesk.portable. No installer or build tools are needed. This
+package uses Windows' .NET Framework and SQLite, not bundled runtimes.
+Stock and backups stay under Data. The included samples are synthetic.
+This executable is unsigned; verify its ZIP SHA-256 before running.
+
+https://github.com/YYC8039/partsdesk

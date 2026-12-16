@@ -30,6 +30,8 @@ namespace Inventory {
     }
     body.Children.Add(g);
     var reminder=Txt("打开恢复文件前会校验备份，并保留替换前的回退副本。",12,muted);reminder.Margin=Gap(0,12,0,0);body.Children.Add(reminder);
+    autoBackupLabel=Txt(AutoBackupSummary()+"  ·  "+ReleaseInfo.Version,12,muted);
+    autoBackupLabel.Margin=Gap(0,6,0,0);body.Children.Add(autoBackupLabel);
     work.Children.Add(new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
   }
   Border DataCard(string index,string name,string desc,string action,Action run,bool primary) {
@@ -41,6 +43,7 @@ namespace Inventory {
   }
   string RestoreFromCopy(string source) {
     if(demo)throw new InvalidOperationException("演示模式不接收真实数据。");
+    if(backupRunning)throw new InvalidOperationException("自动备份正在保存。请稍等后再恢复。");
     if(IsActiveFile(source))throw new IOException("不能选择正在使用的库存文件。");
     string rollback=Path.Combine(Path.GetDirectoryName(database),"恢复前-"+DateTime.Now.ToString("yyyyMMdd-HHmmss",CultureInfo.InvariantCulture)+"-"+Guid.NewGuid().ToString("N").Substring(0,8)+".db");
     InventoryStore.InspectBackup(source);

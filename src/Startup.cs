@@ -9,6 +9,8 @@ namespace Inventory {
  internal sealed class Startup {
   const string ProfileFile=".partsdesk-workbench-profile";
   const string Signature="PartsDesk.Workbench.1";
+  const string PortableFile="PartsDesk.portable";
+  const string PortableSignature="PartsDesk.Portable.1";
   public string Database,Proof;
   public bool Demo,VerifyDemo,VerifyClean;
 
@@ -29,13 +31,31 @@ namespace Inventory {
     if(Directory.EnumerateFileSystemEntries(s.Proof).Any())throw new InvalidOperationException("测试目录必须为空；不会把合成测试写进已有目录。");
    }
    string home=location?Path.GetFullPath(args[1]):clean?Path.Combine(s.Proof,"isolated-inventory"):
-       Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PartsDeskWorkbench");
+       verify?null:DefaultHome(AppDomain.CurrentDomain.BaseDirectory);
    if(!verify) PrepareHome(home);
    s.Database=verify?Path.Combine(s.Proof,"synthetic-test.db"):Path.Combine(home,demo?"demo.db":"parts.db");
    RejectSpecialFile(s.Database);
    return s;
   }
-  static void EnsureRegularDirectory(string d) {
+  internal static string DefaultHome(string directory) {
+   string marker=Path.Combine(directory,PortableFile);
+   RejectSpecialFile(marker);
+   if(!File.Exists(marker))return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PartsDeskWorkbench");
+   if(new FileInfo(marker).Length>64||!String.Equals(File.ReadAllText(marker,Encoding.UTF8).Trim(),PortableSignature,StringComparison.Ordinal))
+    throw new IOException("便携版标记无效。请重新完整解压安装包。未打开库存。");
+   return Path.GetFullPath(Path.Combine(directory,"Data"));
+  }
+  internal FileStream AcquireFileLock() {
+   string file=Path.Combine(Path.GetDirectoryName(Database),".partsdesk-instance-"+Path.GetFileName(Database)+".lock");
+   RejectSpecialFile(file);
+   try{return new FileStream(file,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}
+   catch(IOException error){
+    int win32=error.HResult&0xffff;
+    if(win32==32||win32==33)return null;
+    throw;
+   }
+  }
+  internal static void EnsureRegularDirectory(string d) {
    var full=Path.GetFullPath(d);
    for(var part=new DirectoryInfo(full);part!=null;part=part.Parent) {
     if(part.Exists&&(part.Attributes&FileAttributes.ReparsePoint)!=0)

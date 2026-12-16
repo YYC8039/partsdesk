@@ -21,13 +21,18 @@ namespace Inventory {
     [STAThread] public static int Main(string[] args) {
       Startup option=null;
       System.Threading.Mutex singleton=null;
+      FileStream processGuard=null;
+      bool ownsMutex=false;
       try{
         option=Startup.Open(args);
         if(!option.VerifyDemo&&!option.VerifyClean){
           singleton=new System.Threading.Mutex(false,option.LockName());
           bool locked;
           try{locked=singleton.WaitOne(0);}catch(System.Threading.AbandonedMutexException){locked=true;}
-          if(!locked){MessageBox.Show("这个库存窗口已打开，请从任务栏切回。","拾件");return 3;}
+          ownsMutex=locked;
+          if(!locked||(processGuard=option.AcquireFileLock())==null){
+            MessageBox.Show("库存窗口已打开，请从任务栏切回。","拾件");return 3;
+          }
         }
         var app=new Application {ShutdownMode=ShutdownMode.OnMainWindowClose};
         Desk.SetTheme(true);
@@ -36,6 +41,7 @@ namespace Inventory {
           window.Width=int.Parse(args[2],CultureInfo.InvariantCulture);
           window.Height=int.Parse(args[3],CultureInfo.InvariantCulture);
         }
+        if(!option.Demo&&!option.VerifyClean)window.ConfigureAutomaticBackup();
         if(option.VerifyDemo||option.VerifyClean)window.ContentRendered+=delegate{
           window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{
             try{if(option.VerifyClean)window.VerifyClean(option.Proof);else window.Verify(option.Proof);app.Shutdown(0);}
@@ -47,7 +53,10 @@ namespace Inventory {
         if(option!=null&&option.Proof!=null)File.WriteAllText(Path.Combine(option.Proof,"verification-failed.txt"),error.ToString());
         else if(!Startup.VerificationRequest(args))MessageBox.Show(error.Message,"拾件 · 未能启动",MessageBoxButton.OK,MessageBoxImage.Error);
         return 1;
-      }finally{if(singleton!=null)singleton.Dispose();}
+      }finally{
+        if(processGuard!=null)processGuard.Dispose();
+        if(singleton!=null){if(ownsMutex)singleton.ReleaseMutex();singleton.Dispose();}
+      }
     }
   }
 
@@ -83,6 +92,43 @@ namespace Inventory {
       PreviewKeyDown+=Keys; Closed+=delegate { store.Dispose(); };
       SizeChanged+=delegate{Adapt();}; StateChanged+=delegate { if(WindowState!=WindowState.Minimized) ShowPage(page,false); }; ShowPage("workbench");
     }
+    DispatcherTimer autoBackupTimer;
+    DateTime backupRetryUtc=DateTime.MinValue;
+    DateTime? savedBackupDay;
+    bool backupRunning, deskClosed;
+    string autoBackupMessage="程序运行时每日备份一次，保留最近 30 份。";
+    TextBlock autoBackupLabel;
+    internal void ConfigureAutomaticBackup() {
+      autoBackupTimer=new DispatcherTimer(DispatcherPriority.Background,Dispatcher){Interval=TimeSpan.FromMinutes(1)};
+      autoBackupTimer.Tick+=delegate{QueueAutomaticBackup();};
+      ContentRendered+=delegate { autoBackupTimer.Start(); QueueAutomaticBackup(); };
+      Closed+=delegate { deskClosed=true; autoBackupTimer.Stop(); };
+    }
+    void QueueAutomaticBackup() {
+      var now=DateTime.Now;
+      if(backupRunning||deskClosed||savedBackupDay==now.Date||DateTime.UtcNow<backupRetryUtc)return;
+      backupRunning=true;
+      System.Threading.ThreadPool.QueueUserWorkItem(delegate{
+        AutomaticBackupState result=AutomaticBackupState.Empty;
+        Exception failure=null;
+        try{result=AutoBackup.Run(database,now.Date);}catch(Exception ex){failure=ex;}
+        if(Dispatcher.HasShutdownStarted)return;
+        Dispatcher.BeginInvoke(new Action(delegate{
+          backupRunning=false;if(deskClosed)return;
+          if(failure!=null){
+            backupRetryUtc=DateTime.UtcNow.AddMinutes(10);
+            autoBackupMessage="自动备份未完成；程序运行时会重试。可尝试手动备份。";
+          }else if(result==AutomaticBackupState.Empty){
+            autoBackupMessage="第一次录入库存后，程序运行时会自动备份。";
+          }else{
+            savedBackupDay=now.Date;
+            autoBackupMessage="当天自动备份已保存。此后新增内容在次日自动备份，或立即手动备份。";
+          }
+          if(autoBackupLabel!=null)autoBackupLabel.Text=AutoBackupSummary();
+        }));
+      });
+    }
+    string AutoBackupSummary(){return demo?"演示库不创建自动备份。":autoBackupMessage+"  位置：库存目录下的 auto-backups。";}
     static SolidColorBrush C(string hex) { var b=new SolidColorBrush((Color)ColorConverter.ConvertFromString(Palette(hex))); b.Freeze(); return b; }
     static Thickness Gap(double a,double b,double c,double d) { return new Thickness(a,b,c,d); }
     TextBlock Txt(string value,double size=13,Brush color=null,bool strong=false) {
